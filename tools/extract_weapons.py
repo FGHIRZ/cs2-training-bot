@@ -1,0 +1,247 @@
+"""Extract the default AK-47 and M4A4 weapon skins (world models, textures) from your CS2 install into
+src/assets/weapons/, for the first-person viewmodel and the guns the agents hold.
+
+    python tools/extract_weapons.py [--cs2 "<CS2>/game/csgo/pak01_dir.vpk"] [--out src/assets/weapons]
+
+The extracted meshes are put in the weapon-bone frame of the agents' `wpn` bone (barrel along +X, z up), so the
+simulator can hang them straight on that bone. Needs Pillow and numpy (shared with extract_agents.py).
+"""
+import os, sys, json, argparse, re, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cs2res, meshopt, vtex
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError as e:
+    sys.exit('tools/extract_weapons.py needs Pillow and numpy: pip install pillow numpy (%s)' % e)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEAPONS = {
+    'ak47': ('weapons/models/ak47/weapon_rif_ak47', 'AK-47'),
+    'm4a4': ('weapons/models/m4a4/weapon_rif_m4a4', 'M4A4'),
+}
+
+
+def decompress_normals(packed):
+    """CS2 packed tangent frame (R32_UINT) -> normals (VRF DecompressNormalTangents2)."""
+    p = packed.astype(np.uint64)
+    xb = ((p >> 12) & 0x3FF).astype(np.float32) / 1023.0 * 2.0 - 1.0
+    yb = ((p >> 22) & 0x3FF).astype(np.float32) / 1023.0 * 2.0 - 1.0
+    z = 1.0 - np.abs(xb) - np.abs(yb)
+    neg = np.clip(-z, 0.0, 1.0)
+    xp = (xb >= 0).astype(np.float32); yp = (yb >= 0).astype(np.float32)
+    x = xb + neg * (1.0 - xp) - neg * xp
+    y = yb + neg * (1.0 - yp) - neg * yp
+    n = np.stack([x, y, z], axis=1)
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    return n.astype(np.float32)
+
+
+def decode_stream(vb_def, bl, origin):
+    raw = bl[vb_def['m_nBlockIndex']][1]
+    count = vb_def['m_nElementCount']; stride = vb_def['m_nElementSizeInBytes']
+    if vb_def.get('m_bCompressedZSTD'):
+        import zstandard
+        raw = zstandard.ZstdDecompressor().decompress(raw, max_output_size=count * stride + 256)
+    if vb_def.get('m_bMeshoptCompressed'):
+        raw = meshopt.decode_vertex_buffer(count, stride, raw)
+    fields = {}
+    for f in vb_def['m_inputLayoutFields']:
+        fields.setdefault((f['m_pSemanticName'].upper(), f['m_nSemanticIndex']), f)
+    pos_f = fields[('POSITION', 0)]
+    pos = np.frombuffer(raw, dtype='<f4', count=count * stride // 4, offset=pos_f['m_nOffset']).reshape(count, stride // 4)[:, :3].copy().astype(np.float64)
+    pos -= np.asarray(origin, dtype=np.float64)
+    uv_f = fields[('TEXCOORD', 0)]
+    if uv_f['m_Format'] == 37:   # R16G16_SNORM
+        o = uv_f['m_nOffset'] // 2
+        row16 = np.frombuffer(raw, dtype='<i2', count=count * stride // 2).reshape(count, stride // 2)
+        uv = row16[:, o:o + 2].astype(np.float32) / 32767.0
+    elif uv_f['m_Format'] == 34:  # R16G16_FLOAT
+        o = uv_f['m_nOffset'] // 2
+        row16 = np.frombuffer(raw, dtype='<f2', count=count * stride // 2).reshape(count, stride // 2)
+        uv = row16[:, o:o + 2].astype(np.float32)
+    else:
+        raise ValueError('unsupported TEXCOORD format %s' % uv_f)
+    nf = fields[('NORMAL', 0)]
+    row32 = np.frombuffer(raw, dtype='<u4', count=count * stride // 4).reshape(count, stride // 4)
+    if nf['m_Format'] == 42:
+        normal = decompress_normals(row32[:, nf['m_nOffset'] // 4])
+    elif nf['m_Format'] == 6:
+        o = nf['m_nOffset'] // 4
+        normal = row32[:, o:o + 3].view('<f4').astype(np.float32)
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    else:
+        raise ValueError('unsupported NORMAL format %s' % nf)
+    return pos.astype(np.float32), normal, uv.astype(np.float32)
+
+
+def decode_indices(ib_def, bl):
+    raw = bl[ib_def['m_nBlockIndex']][1]
+    count = ib_def['m_nElementCount']; size = ib_def['m_nElementSizeInBytes']
+    if ib_def.get('m_bCompressedZSTD'):
+        import zstandard
+        raw = zstandard.ZstdDecompressor().decompress(raw, max_output_size=count * size + 256)
+    if ib_def.get('m_bMeshoptCompressed'):
+        raw = meshopt.decode_index_buffer(count, size, raw)
+    return np.frombuffer(raw, dtype='<u2' if size == 2 else '<u4', count=count).astype(np.uint32)
+
+
+def resize_max(im, maxdim):
+    w, h = im.size
+    s = min(1.0, maxdim / float(max(w, h)))
+    return im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS) if s < 1.0 else im
+
+
+def build_weapon_material(V, mat_path, texdir, key, cache):
+    mp = mat_path if mat_path.endswith('.vmat') else mat_path + '.vmat'
+    vmat_bytes = cache.get(('wmatbytes', mp))
+    if vmat_bytes is None:
+        vmat_bytes = V.get(mp + '_c')
+        cache[('wmatbytes', mp)] = vmat_bytes
+    # The M4A4 material is a KV3 v4 block; instead of parsing it, pick its texture paths by role from the strings.
+    # Default skins use one color / normal / AO / rough(metal) texture each, all under weapons/models/...
+    paths = []
+    for m in re.finditer(rb'[A-Za-z0-9_/\-\.]+\.vtex', vmat_bytes):
+        p = m.group().decode('ascii')
+        if p not in paths:
+            paths.append(p)
+    roles = {}
+    for p in paths:
+        low = p.lower()
+        if 'sticker' in low or not (low.startswith('weapons/') or low.startswith('materials/models/')):
+            continue
+        name = low.rsplit('/', 1)[-1]
+        if '_color' in name: roles.setdefault('color', p)
+        elif '_normal' in name: roles.setdefault('normal', p)
+        elif '_ao' in name: roles.setdefault('ao', p)
+        elif '_rough' in name or '_metal' in name: roles.setdefault('rough', p)
+    def grab(path):
+        if not path: return None
+        res = cache.get(('wtex', path))
+        if res is None:
+            b = V.get(path + '_c'); vt = vtex.VTex(b); vt.open(b)
+            res = (vt, vt.decode())
+            cache[('wtex', path)] = res
+            print('    decoded', path.rsplit('/', 1)[-1], vt.fmt_name, '%dx%d' % (vt.width, vt.height))
+        return res[1]
+    desc = {'maps': {}}
+    cim = grab(roles.get('color'))
+    if cim is not None:
+        img = resize_max(cim.convert('RGB'), 2048)
+        fn = key + '_color.jpg'; img.save(os.path.join(texdir, fn), quality=86, optimize=True)
+        desc['maps']['map'] = 'textures/' + fn
+    nim = grab(roles.get('normal'))
+    if nim is not None:
+        a = np.asarray(nim.convert('RGB'), dtype=np.float32) / 255.0
+        r = a[:, :, 0]; g = a[:, :, 1]
+        ex = r + g - 1.003922; ey = r - g
+        ez = 1.0 - np.abs(ex) - np.abs(ey)
+        il = 1.0 / np.sqrt(ex * ex + ey * ey + ez * ez + 1e-12)
+        nx = ex * il; ny = -ey * il; nz = ez * il
+        nrgb = np.stack([nx * 0.5 + 0.5, ny * 0.5 + 0.5, nz * 0.5 + 0.5], axis=2)
+        img = resize_max(Image.fromarray(np.clip(nrgb * 255.0 + 0.5, 0, 255).astype(np.uint8), 'RGB'), 2048)
+        fn = key + '_normal.jpg'; img.save(os.path.join(texdir, fn), quality=90, optimize=True)
+        desc['maps']['normalMap'] = 'textures/' + fn
+    rim = grab(roles.get('rough'))
+    aim = grab(roles.get('ao'))
+    if rim is not None or aim is not None:
+        base = rim if rim is not None else aim
+        dims = resize_max(base, 1024).size
+        def ch(im, c, fill):
+            if im is None: return np.full((dims[1], dims[0]), fill, dtype=np.uint8)
+            return np.asarray(resize_max(im, 1024).resize(dims, Image.BILINEAR).getchannel(c), dtype=np.uint8)
+        ao = ch(aim, 'R', 255)
+        rough = ch(rim, 'R', 150)
+        metal = ch(rim, 'G', 0)
+        orm = np.stack([ao, rough, metal], axis=2)
+        fn = key + '_orm.jpg'; Image.fromarray(orm, 'RGB').save(os.path.join(texdir, fn), quality=90, optimize=True)
+        desc['maps']['ormMap'] = 'textures/' + fn
+    return desc
+
+
+def extract_weapon(V, wid, res_path, name, outdir, cache):
+    t0 = time.time()
+    res = V.get(res_path + '.vmdl_c')
+    bl = cs2res.blocks_of(res)
+    data = cs2res.resource_kv3(res)
+    ctrl = cs2res.kv3_block(next(d for t, d in bl if t == b'CTRL'))
+    sk = data['m_modelSkeleton']
+    origin = sk['m_bonePosParent'][0]  # the `weapon` bone: model root attached to the agent's wpn bone
+    assert sk['m_boneName'][0] == 'weapon'
+    assert max(abs(x) for x in sk['m_boneRotParent'][0][:3]) < 1e-4, 'expected identity weapon bone rotation'
+    dflt = data['m_nDefaultMeshGroupMask']; groups = data['m_refMeshGroupMasks']
+    wdir = os.path.join(outdir, wid)
+    os.makedirs(os.path.join(wdir, 'textures'), exist_ok=True)
+    out = bytearray(); streams = []; prims = []; mats = {}
+    for em in ctrl['embedded_meshes']:
+        mi = em['m_nMeshIndex']; mask = groups[mi] if mi < len(groups) else 0
+        if mi < len(groups) and (mask & dflt) == 0:
+            continue
+        mdat = cs2res.kv3_block(bl[em['m_nDataBlock']][1])
+        stream_ids = []
+        for vb in em['m_vertexBuffers']:
+            pos, normal, uv = decode_stream(vb, bl, origin)
+            n = len(pos)
+            def put(arr, dt='<f4'):
+                nonlocal out
+                while len(out) % 4: out += b'\0'
+                off = len(out); out += np.ascontiguousarray(arr).astype(dt).tobytes(); return off
+            desc = {'count': n, 'pos': put(pos), 'normal': put(normal), 'uv': put(uv)}
+            streams.append(desc); stream_ids.append(len(streams) - 1)
+        ibs = em['m_indexBuffers']
+        for so in mdat['m_sceneObjects']:
+            for dc in so['m_drawCalls']:
+                mat_path = dc['m_material']
+                if 'sticker' in mat_path.lower():
+                    continue  # sticker-gap helper patches: no stickers on the default skins
+                sid = stream_ids[dc['m_vertexBuffers'][0]['m_hBuffer']]
+                idx = decode_indices(ibs[dc['m_indexBuffer']['m_hBuffer']], bl).astype(np.int64)
+                part = idx[dc['m_nStartIndex']: dc['m_nStartIndex'] + dc['m_nIndexCount']] + dc['m_nBaseVertex']
+                st = streams[sid]
+                p = np.frombuffer(bytes(out[st['pos']:st['pos'] + st['count'] * 12]), dtype='<f4').reshape(-1, 3)
+                nn = np.frombuffer(bytes(out[st['normal']:st['normal'] + st['count'] * 12]), dtype='<f4').reshape(-1, 3)
+                tri = part.reshape(-1, 3)
+                g = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+                ok = np.linalg.norm(g, axis=1) > 1e-9
+                dots = (g[ok] * (nn[tri[:, 0]] + nn[tri[:, 1]] + nn[tri[:, 2]])[ok]).sum(axis=1)
+                frac = float((dots > 0).mean())
+                if frac < 0.5:
+                    part = tri[:, [0, 2, 1]].reshape(-1)
+                while len(out) % 4: out += b'\0'
+                ioff = len(out); out += part.astype('<u2').tobytes()
+                key = 'default'
+                prims.append({'material': key, 'stream': sid, 'indexOffset': ioff, 'indexCount': len(part), 'indexType': 'u16'})
+                mats[key] = {'source': mat_path}
+                print('  %s: %s stream %d verts %d tris %d normals-agree %.2f winding %s' % (wid, em['m_Name'], sid, st['count'], len(part) // 3, frac, 'normal' if frac >= 0.5 else 'flipped'))
+    # bounds + muzzle tip (center of the vertices at the +X end) in weapon-bone space
+    s0 = streams[0]
+    p0 = np.frombuffer(bytes(out[s0['pos']:s0['pos'] + s0['count'] * 12]), dtype='<f4').reshape(-1, 3)
+    mn = [round(float(x), 2) for x in p0.min(axis=0)]; mx = [round(float(x), 2) for x in p0.max(axis=0)]
+    tipsel = p0[:, 0] > mx[0] - 0.6
+    muzzle = [round(float(p0[tipsel, 0].max()), 2), round(float(p0[tipsel, 1].mean()), 2), round(float(p0[tipsel, 2].mean()), 2)]
+    for k, md in mats.items():
+        mp = md.pop('source')
+        md.update(build_weapon_material(V, mp, os.path.join(wdir, 'textures'), k, cache))
+    model = {'id': wid, 'name': name, 'bounds': [mn, mx], 'muzzle': muzzle, 'streams': streams, 'primitives': prims, 'materials': mats}
+    open(os.path.join(wdir, 'model.bin'), 'wb').write(bytes(out))
+    json.dump(model, open(os.path.join(wdir, 'model.json'), 'w'), separators=(',', ':'))
+    print('%s: %d streams, %d primitives, bounds %s..%s, muzzle %s, %.0f KB bin, %.1fs' % (wid, len(streams), len(prims), mn, mx, muzzle, len(out) / 1024.0, time.time() - t0))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--cs2', default=cs2res.DEFAULT_CS2)
+    ap.add_argument('--out', default=os.path.join(ROOT, 'src', 'assets', 'weapons'))
+    ap.add_argument('weapons', nargs='*', default=list(WEAPONS.keys()))
+    a = ap.parse_args()
+    V = cs2res.Vpk(a.cs2)
+    os.makedirs(a.out, exist_ok=True)
+    cache = {}
+    for wid in a.weapons:
+        res_path, name = WEAPONS[wid]
+        extract_weapon(V, wid, res_path, name, a.out, cache)
+    json.dump({'weapons': {wid: wid + '/model.json' for wid in a.weapons}}, open(os.path.join(a.out, 'index.json'), 'w'), indent=1)
+
+
+if __name__ == '__main__':
+    main()

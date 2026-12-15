@@ -1,0 +1,7 @@
+# Extracted from your own CS2 install by tools/extract_*.py (Valve's models, textures, animations and sounds):
+# regenerate them locally, never commit them
+src/assets/
+extract/
+__pycache__/
+*.pyc
+.claude/settings.local.json
