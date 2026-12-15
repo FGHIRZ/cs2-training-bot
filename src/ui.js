@@ -190,6 +190,8 @@ export function initMenu(game) {
   bind('weapon', 'weapon');
   bind('sens', 'sens', s, v => Math.max(0.01, parseFloat(v) || 1));
   bind('volume', 'volume', s, parseFloat);
+  bind('fullscreen', 'fullscreen', s, v => v, 'checked');
+  if (!navigator.keyboard?.lock) $('fs-row')?.classList.add('hidden'); // only Chromium can capture Ctrl+W (in fullscreen)
   bind('showSpeed', 'showSpeed', s, v => v, 'checked');
   bind('showTracers', 'showTracers', s, v => v, 'checked');
   bind('showPattern', 'showPattern', s, v => v, 'checked');

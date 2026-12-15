@@ -195,10 +195,35 @@ class Game {
     this.lock();
   }
   lock() {
+    this.lockKeys();
     try {
       const p = this.canvas.requestPointerLock({ unadjustedMovement: true });
-      if (p && p.catch) p.catch(() => this.canvas.requestPointerLock());
-    } catch { this.canvas.requestPointerLock(); }
+      if (p && p.catch) p.catch(() => this._ptrLock());
+    } catch { this._ptrLock(); }
+  }
+  _ptrLock() {
+    try { const q = this.canvas.requestPointerLock(); q?.catch?.(() => {}); } catch { /* pointer lock refused (e.g. embedded browser) */ }
+  }
+  // Fullscreen + Keyboard Lock (Chromium only): in fullscreen the page can capture the browser's own shortcuts, so
+  // holding Ctrl (crouch) + W (forward) no longer closes the tab. The lock ends when fullscreen ends (Esc -> menu).
+  lockKeys() {
+    this.wantKeys = false;
+    const kb = navigator.keyboard;
+    if (!kb?.lock || !this.settings.fullscreen || !document.documentElement.requestFullscreen) return;
+    this.wantKeys = true;
+    const go = () => { if (this.wantKeys) kb.lock().catch(() => {}); };
+    if (document.fullscreenElement) go();
+    else {
+      try {
+        const r = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        if (r && r.then) r.then(go, () => {});
+      } catch { /* fullscreen refused */ }
+    }
+  }
+  releaseKeys() {
+    this.wantKeys = false;
+    try { navigator.keyboard?.unlock?.(); } catch { /* not supported */ }
+    if (document.fullscreenElement) { try { document.exitFullscreen?.()?.catch?.(() => {}); } catch { /* ignore */ } }
   }
 
   // ---------------------------------------------------------------- online
@@ -1012,6 +1037,7 @@ class Game {
   }
   closeTuner(toMenu = false) {
     if (!toMenu) { this.lock(); return; } // the panel closes once the mouse is captured again (pointerlockchange)
+    this.releaseKeys();
     $('tuner').classList.add('hidden');
     this.tuning = false; this.paused = true;
     $('menu').classList.remove('hidden'); this.renderMenuStats();
@@ -1509,6 +1535,7 @@ class Game {
         this.specTuners?.forEach(t => t.refresh());
         return;
       }
+      if (!locked) this.releaseKeys(); // back to the menu: give the browser its shortcuts (and window) back
       $('tuner').classList.add('hidden'); this.tuning = false;
       this.paused = !locked;
       $('menu').classList.toggle('hidden', locked);

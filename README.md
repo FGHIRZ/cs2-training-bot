@@ -9,6 +9,8 @@ python serve.py
 ```
 Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input when the browser supports it, so your in-game sensitivity carries over 1:1 (yaw 0.022).
 
+**Fullscreen / Ctrl+W:** in Chrome and Edge the game goes fullscreen on Play and enables the Keyboard Lock API, so the browser's own shortcuts (Ctrl+W while crouching with Ctrl and moving forward, Ctrl+T, Ctrl+N...) reach the game instead of closing the tab; `Esc` opens the menu and leaves fullscreen, giving the shortcuts and window back. Turn it off with **You → Fullscreen** (a checkbox that is hidden in browsers without Keyboard Lock — use `C` to crouch there, since pages cannot cancel Ctrl+W).
+
 ### CS2 parity (FOV, speeds, crouch)
 
 - **FOV:** the game camera uses CS2's `fov 90` (Source convention: horizontal at 4:3, expanding horizontally on wider windows, vertical stays 73.74°) in every mode. The first-person viewmodel (weapons + arms) uses CS2's default `viewmodel_fov 60` (horizontal at 4:3 → 46.83° vertical), rendered in its own scene.

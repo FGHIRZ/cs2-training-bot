@@ -103,6 +103,7 @@
         <div class="row"><label>Primary</label><select id="weapon"><option value="rifle">AK-47</option><option value="rifle2">M4A4</option></select></div>
         <div class="row"><label>Sensitivity <small>(same as in-game)</small></label><input id="sens" type="number" step="0.01" min="0.05" max="20" /></div>
         <div class="row"><label>Volume</label><input id="volume" type="range" min="0" max="1" step="0.05" /></div>
+        <div class="row" id="fs-row"><label>Fullscreen <small>(captures Ctrl+W and other browser shortcuts while playing)</small></label><input id="fullscreen" type="checkbox" /></div>
         <div class="row"><label>Speed meter</label><input id="showSpeed" type="checkbox" /></div>
         <div class="row" data-when="duel spec online"><label>Bullet tracers</label><input id="showTracers" type="checkbox" /></div>
         <div class="row" data-when="spray"><label>Spray guide</label><input id="showPattern" type="checkbox" /></div>
@@ -176,6 +177,9 @@
       <p><kbd>WASD</kbd> move · <kbd>Shift</kbd> walk · <kbd>C</kbd>/<kbd>Ctrl</kbd> crouch · <kbd>Space</kbd> jump · <kbd>Mouse1</kbd> fire ·
         <kbd>R</kbd> reload (spray lab: clear wall) · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>Q</kbd> weapons · <kbd>Tab</kbd> stats · <kbd>Esc</kbd> menu</p>
       <p><b>Spectate:</b> <kbd>1</kbd>/<kbd>2</kbd> blue / orange POV · <kbd>3</kbd> free camera (<kbd>WASD</kbd>, <kbd>Space</kbd>/<kbd>Ctrl</kbd> up/down, <kbd>Shift</kbd> fast) · <kbd>Mouse1</kbd> / <kbd>Mouse2</kbd> next / previous camera · <kbd>T</kbd> slow motion · <kbd>B</kbd> bot tuning sliders · free camera: <kbd>X</kbd> x-ray, <kbd>L</kbd> aim lines, <kbd>N</kbd> nav grid, <kbd>H</kbd> heat maps, <kbd>K</kbd> a bot's threat map (site rounds)</p>
+      <p class="note">Crouch + forward is <kbd>Ctrl</kbd>+<kbd>W</kbd>, which browsers normally use to close the tab. With
+        <b>Fullscreen</b> on (Chrome / Edge) the game goes fullscreen and captures those shortcuts while you play; <kbd>Esc</kbd>
+        brings the menu, the window and its shortcuts back. In other browsers, or with Fullscreen off, crouch with <kbd>C</kbd>.</p>
       <p class="note">Bullets fly above the crosshair while spraying (only part of the recoil moves your view), so pull down to compensate.
         Stop moving before you shoot: the speed meter turns green once you're slow enough to be accurate.</p>
     </section>
