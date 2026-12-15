@@ -1,6 +1,5 @@
-# Extracted from your own CS2 install by tools/extract_*.py (Valve's models, textures, animations and sounds):
-# regenerate them locally, never commit them
-src/assets/
+# src/assets/ (agents, weapons, sounds extracted from CS2 by tools/extract_*.py) IS committed so GitHub Pages serves
+# the skins and sounds; the raw extraction scratch folder is not
 extract/
 __pycache__/
 *.pyc

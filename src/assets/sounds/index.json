@@ -1,0 +1,65 @@
+{
+ "shots": {
+  "ak47": [
+   "ak47_02.wav",
+   "ak47_01.wav",
+   "ak47_04.wav"
+  ],
+  "m4a4": [
+   "m4a1_01.wav",
+   "m4a1_02.wav",
+   "m4a1_03.wav",
+   "m4a1_04.wav"
+  ],
+  "pistol": [
+   "deagle_01.wav",
+   "deagle_02.wav"
+  ]
+ },
+ "distant": {
+  "ak47": [
+   "ak47_distant.wav"
+  ],
+  "m4a4": [
+   "m4a1_us_distant.wav"
+  ],
+  "pistol": [
+   "deagle-1-distant.wav"
+  ]
+ },
+ "hit": {
+  "headHelmet": [
+   "headshot_armor_e1.wav"
+  ],
+  "head": [
+   "headshot_noarmor_01.wav",
+   "headshot_noarmor_02.wav",
+   "headshot_noarmor_03.wav"
+  ],
+  "bodyArmor": [
+   "kevlar_01.wav",
+   "kevlar_02.wav",
+   "kevlar_03.wav"
+  ],
+  "body": [
+   "mud_impact_bullet1.wav",
+   "mud_impact_bullet2.wav"
+  ]
+ },
+ "step": [
+  "concrete_ct_01.wav",
+  "concrete_ct_02.wav",
+  "concrete_ct_03.wav",
+  "concrete_ct_04.wav",
+  "concrete_ct_05.wav",
+  "concrete_ct_06.wav"
+ ],
+ "dry": {
+  "rifle": [
+   "clipempty_rifle.wav"
+  ],
+  "pistol": [
+   "clipempty_pistol.wav"
+  ]
+ }
+}

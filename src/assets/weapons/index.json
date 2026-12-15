@@ -1,0 +1,6 @@
+{
+ "weapons": {
+  "ak47": "ak47/model.json",
+  "m4a4": "m4a4/model.json"
+ }
+}

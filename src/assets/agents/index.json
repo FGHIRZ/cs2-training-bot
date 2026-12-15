@@ -1,0 +1,7 @@
+{
+ "anim": "anim.json",
+ "agents": {
+  "ctm_sas": "ctm_sas/model.json",
+  "tm_phoenix": "tm_phoenix/model.json"
+ }
+}
