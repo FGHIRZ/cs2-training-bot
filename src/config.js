@@ -97,6 +97,28 @@ export const WEAPONS = {
     recoil: { angleVar: 60, magnitude: 48.2, magnitudeVar: 18, seed: 1454 },
     pattern: PISTOL,
   },
+  // Default knife (weapon_knife in scripts/weapons.vdata_c): max speed 250, armorRatio 1.7 → armorPen 0.85,
+  // headshot ×4 (m_nDamage 50 is unused: melee damage comes from CKnife::SwingOrStab, below). No range falloff
+  // (the vdata's 0.99 modifier isn't used by CKnife).
+  knife: {
+    id: 'knife', name: 'Knife', slot: 3, melee: true, automatic: false,
+    damage: 50, armorPen: 0.85, rangeMod: 1, hsMult: 4,
+    fireInterval: 0.4, mag: 0, reserve: 0, reloadTime: 0, maxSpeed: 250, spread: 0,
+    inacc: { stand: 0, crouch: 0, move: 0, fire: 0, jump: 0, jumpInitial: 0, jumpApex: 0, land: 0, ladder: 0, reload: 0 },
+    recovery: { stand: 1, crouch: 1, standFinal: 1, crouchFinal: 1, transition: [0, 0] },
+    // CKnife::SwingOrStab (CS:GO / CS2):
+    //   slash (Mouse1) 48 u reach: 40 front, 25 on a quick follow-up swing, 90 from behind;
+    //   stab (Mouse2) 32 u reach: 65 front, 180 from behind;
+    //   backstab when dot(victim forward, attacker→victim) > 0.475 (the victim faces away);
+    //   next attack: slash 0.4 s miss / 0.5 s hit (the other button 0.5 s), stab 1.0 s miss / 1.1 s hit;
+    //   a slash is a full-damage "first swing" again once 0.4 s have passed after the last slash's delay (0.8 / 0.9 s).
+    melee: {
+      backstabDot: 0.475,
+      slash: { damage: 40, followUp: 25, backstab: 90, range: 48, missDelay: 0.4, hitDelay: 0.5 },
+      stab: { damage: 65, backstab: 180, range: 32, missDelay: 1.0, hitDelay: 1.1 },
+      otherDelay: 0.5,
+    },
+  },
 };
 
 // CS2 shooting mechanics constants (client.dll: C_CSWeaponBase::GetInaccuracy / UpdateAccuracyPenalty /

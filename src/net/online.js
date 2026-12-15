@@ -117,6 +117,11 @@ export class Online {
   onShot(r, d) {
     if (!r || !Array.isArray(d.p) || !d.p.every(Number.isFinite)) return;
     const g = this.game, from = r.eyePos(), to = new THREE.Vector3(...d.p);
+    if (d.melee) { // knife swing: hit a player / the wall / missed (no tracer)
+      const kind = d.body ? (d.melee === 2 ? 'stab' : 'hit') : d.wall ? 'hitWall' : 'slash';
+      g.sound.knife(kind, kind === 'hitWall' ? to : from);
+      return;
+    }
     const dir = to.clone().sub(from), len = dir.length();
     if (len < 1 || len > 20000) return;
     g.sound.shot(from, r.weapon.def.id);
@@ -170,7 +175,7 @@ export class Online {
     const g = this.game, p = g.player;
     p.primary = p.current = g.settings.weapon; p.lastWeapon = 'pistol';
     p.spawn(x, z, yaw); this.life++;
-    g.mouseDown = g.clickQueued = false;
+    g.mouseDown = g.clickQueued = g.mouseRightDown = g.stabQueued = false;
   }
 
   // ---------------------------------------------------------------- every 100 ms, also while the tab is hidden
@@ -240,9 +245,11 @@ export class Online {
       r2(p.yaw), r2(p.pitch), r2(b.duck), b.onGround ? 1 : 0, w.def.id, Math.max(0, Math.ceil(p.health)), p.armor, w.reloading ? 1 : 0] });
   }
 
-  // our bullet: shown to the others, and the damage for whoever it hit
-  shot(hit, dmg) {
-    this.send({ k: 'shot', p: [r1(hit.point.x), r1(hit.point.y), r1(hit.point.z)], wall: hit.world ? 1 : 0 });
+  // our bullet (or knife attack, melee = 1 slash / 2 stab): shown to the others, and the damage for whoever it hit
+  shot(hit, dmg, melee = 0) {
+    const msg = { k: 'shot', p: [r1(hit.point.x), r1(hit.point.y), r1(hit.point.z)], wall: hit.world ? 1 : 0 };
+    if (melee) { msg.melee = melee; msg.body = hit.bot ? 1 : 0; }
+    this.send(msg);
     if (hit.bot && this.phase === 'live') this.send({ k: 'hit', to: hit.bot.id, n: this.n, g: hit.group, dmg });
   }
 

@@ -126,7 +126,7 @@ class Game {
     this.sound.setVolume(this.settings.volume);
     this.decals = []; this.tracers = [];
     this.keys = new Set();
-    this.mouseDown = false; this.clickQueued = false; this.jumpQueuedAt = -1;
+    this.mouseDown = false; this.clickQueued = false; this.mouseRightDown = false; this.stabQueued = false; this.jumpQueuedAt = -1;
     this.now = 0; this.acc = 0; this.paused = true; this.frozen = false;
     this.stats = newStats();
     this.kick = 0; this.flashT = 0;
@@ -272,6 +272,7 @@ class Game {
     const g = this.vm = new THREE.Group();
     const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.8 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, roughness: 0.35, metalness: 0.8 });
     const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
     this.vmParts = {
       rifle: [
@@ -284,6 +285,11 @@ class Game {
       pistol: [
         add(new THREE.BoxGeometry(2, 2.6, 11), dark, 0, 0, -6),
         add(new THREE.BoxGeometry(1.8, 6, 2.6), dark, 0, -3.6, -1, -0.25),
+      ],
+      knife: [
+        add(new THREE.BoxGeometry(0.5, 2.2, 11), steel, 0, 0.5, -13),  // blade
+        add(new THREE.BoxGeometry(0.85, 1.2, 6), dark, 0, 0, -4.5),    // handle
+        add(new THREE.BoxGeometry(1, 2.8, 0.7), dark, 0, 0, -7.7),     // guard
       ],
     };
     this.muzzle = add(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false }), 0, 0.5, -33);
@@ -315,6 +321,26 @@ class Game {
           rig.root.visible = false; g.add(rig.root);
           const goal = new THREE.Matrix4().copy(CONV).setPosition(hp[0], hp[1], hp[2]);
           this.vmFp[ag + ':' + id] = { rig, gun, goal, inv: new THREE.Matrix4(), muzzle: this.vmMuzzlePos[id] };
+        }
+      }
+      // Knife viewmodels: the same first-person arms holding the default CT knife in the right hand, tilted so the
+      // blade shows in view (same framing as the rifle, with a roll/tilt on the weapon-bone goal), or the knife
+      // alone if the agent arms are unavailable.
+      const knifeMesh = createWeaponMesh('knife');
+      if (knifeMesh) {
+        const kGoal = new THREE.Matrix4()
+          .makeRotationY(0.38).multiply(new THREE.Matrix4().makeRotationX(0.5)).multiply(new THREE.Matrix4().makeRotationZ(-0.35))
+          .multiply(CONV).setPosition(-0.75, 0.72, -9.6);
+        const holder = new THREE.Group(); holder.visible = false;
+        holder.matrixAutoUpdate = false; holder.matrix.copy(kGoal);
+        holder.add(knifeMesh.group); g.add(holder);
+        this.vmKnifeAlone = holder;
+        for (const ag of ['ctm_sas', 'tm_phoenix']) {
+          const rig = createAgentFigure(ag, 'first'); if (!rig) continue;
+          const knife = createWeaponMesh('knife'); if (!knife) continue;
+          rig.wpnBone.add(knife.group);
+          rig.root.visible = false; g.add(rig.root);
+          this.vmFp[ag + ':knife'] = { rig, gun: knife, goal: kGoal.clone(), inv: new THREE.Matrix4(), muzzle: null };
         }
       }
     });
@@ -1093,7 +1119,14 @@ class Game {
   // ---------------------------------------------------------------- shooting
   handleFire(now) {
     const p = this.player, w = p.weapon;
-    if (!p.alive || this.frozen) { this.clickQueued = false; return; }
+    if (!p.alive || this.frozen) { this.clickQueued = this.stabQueued = false; return; }
+    if (w.def.melee) {
+      // knife: Mouse2 stabs (takes priority), Mouse1 slashes; both repeat while held
+      if (this.mouseRightDown && w.canFire(now, true)) this.playerMelee(now, true);
+      else if (this.mouseDown && w.canFire(now, false)) this.playerMelee(now, false);
+      this.clickQueued = false; this.stabQueued = false;
+      return;
+    }
     if (w.def.automatic) {
       let n = 0;
       while (this.mouseDown && w.canFire(now) && n++ < 3) this.playerShoot(now);
@@ -1124,6 +1157,56 @@ class Game {
     }
     best.point = origin.clone().addScaledVector(dir, best.t);
     return best;
+  }
+
+  // knife attack (CKnife::SwingOrStab): stab = Mouse2 (32 u reach), otherwise slash (48 u reach); backstab when the
+  // victim faces away (dot > 0.475), first slash 40 / quick follow-up 25 / back 90, stab 65 / back 180.
+  playerMelee(now, stab) {
+    const p = this.player, w = p.weapon, b = p.body, m = w.def.melee;
+    const spec = stab ? m.stab : m.slash;
+    const first = !stab && w.knifeFirstSwing(now);
+    const origin = p.eyePos();
+    const dir = dirFromAngles(p.yaw, p.pitch + p.aimPunch);
+    const tr = this.trace(origin, dir, { bots: true });
+    const hit = tr.t <= spec.range ? tr : { point: origin.clone().addScaledVector(dir, spec.range), world: null, bot: null };
+    let didHit = false, back = false, dmg = 0;
+    const meleeKind = stab ? 2 : 1;
+    if (hit.bot) {
+      didHit = true;
+      const bot = hit.bot;
+      const f = dirFromAngles(bot.yaw, 0); // victim's facing
+      const tx = bot.body.pos.x - b.pos.x, tz = bot.body.pos.z - b.pos.z, tl = Math.hypot(tx, tz) || 1;
+      back = (tx * f.x + tz * f.z) / tl > m.backstabDot;
+      const base = stab ? (back ? spec.backstab : spec.damage) : (back ? spec.backstab : first ? spec.damage : spec.followUp);
+      dmg = computeDamage(w.def, hit.group, hit.t, bot.armor > 0, bot.helmet, base);
+      addFlinch(bot, w.def, hit.group, hit.t, bot.armor > 0, bot.helmet, base);
+      bot.damage(dmg);
+      if (!this.net) bot.body.tag(hit.group);
+      this.net?.shot(hit, dmg, meleeKind);
+      this.hitmarker(hit.group === 'head');
+      if (!this.headless) this.sound.knife(stab ? 'stab' : 'hit');
+      if (!bot.alive) this.onBotKilled(bot, hit.group === 'head');
+      if (this.mode === 'duel') {
+        const r = this.round;
+        r.dmgGiven += Math.min(dmg, dmg + bot.health); r.hitsGiven++;
+        if (r.visibleAt && !r.firstShotAt) { r.firstShotAt = now; r.firstShotHit = true; this.stats.duel.firstShots++; this.stats.duel.firstHits++; }
+      }
+    } else if (hit.world) {
+      didHit = true;
+      if (!this.headless) this.sound.knife('hitWall', hit.point);
+      this.net?.shot(hit, 0, meleeKind);
+    } else {
+      if (!this.headless) this.sound.knife('slash');
+      this.net?.shot(hit, 0, meleeKind);
+    }
+    w.knifeAttack(now, stab, didHit);
+    this.vmKnifeSwing = { t: 0, dur: stab ? 0.38 : 0.26, stab, back, dir: this.vmKnifeDir = -(this.vmKnifeDir || 1) };
+  }
+
+  toggleKnife() {
+    const p = this.player;
+    if (p.current === 'knife') this.switchWeapon(p.lastWeapon && p.lastWeapon !== 'knife' ? p.lastWeapon : p.primary);
+    else this.switchWeapon('knife');
   }
 
   playerShoot(now) {
@@ -1304,18 +1387,22 @@ class Game {
   }
 
   updateViewmodel(dt) {
-    const p = this.viewSubject() || this.player, isPistol = p.weapon.def.id === 'pistol';
-    const rifleId = p.weapon.def.id === 'rifle2' ? 'm4a4' : 'ak47';
+    const p = this.viewSubject() || this.player, wid = p.weapon.def.id;
+    const isPistol = wid === 'pistol', isKnife = wid === 'knife';
+    const rifleId = wid === 'rifle2' ? 'm4a4' : 'ak47';
     // first-person arms of the agent we are looking out of (player: SAS; a spectated bot: its own agent)
     const fpAgent = p.color !== undefined ? agentForColor(p.color) : 'ctm_sas';
-    const fp = !isPistol ? this.vmFp[fpAgent + ':' + rifleId] : null;
-    const realRifle = !isPistol && !fp && this.vmWeapons[rifleId];
-    for (const m of this.vmParts.rifle) m.visible = !isPistol && !realRifle && !fp;
+    const fp = isKnife ? this.vmFp[fpAgent + ':knife'] : !isPistol ? this.vmFp[fpAgent + ':' + rifleId] : null;
+    const realRifle = !isPistol && !isKnife && !fp && this.vmWeapons[rifleId];
+    const realKnife = isKnife && !fp && this.vmKnifeAlone;
+    for (const m of this.vmParts.rifle) m.visible = !isPistol && !isKnife && !realRifle && !fp;
     for (const m of this.vmParts.pistol) m.visible = isPistol;
+    for (const m of this.vmParts.knife) m.visible = isKnife && !fp && !realKnife;
     for (const id of Object.keys(this.vmWeapons)) this.vmWeapons[id].visible = !!realRifle && id === rifleId;
+    if (this.vmKnifeAlone) this.vmKnifeAlone.visible = !!realKnife;
     for (const k of Object.keys(this.vmFp)) this.vmFp[k].rig.root.visible = this.vmFp[k] === fp;
     if (fp) {
-      // pose the arms on the same clips + aim pitch as the hitbox rig, then pin the gun (wpn bone) to the framing
+      // pose the arms on the same clips + aim pitch as the hitbox rig, then pin the gun / knife (wpn bone) to the framing
       fp.rig.update(p.rig.anim, p.rig.anim.phase, p.pitch || 0);
       fp.rig.root.matrix.multiplyMatrices(fp.goal, fp.inv.copy(fp.rig.wpnWorld).invert());
       fp.rig.root.matrixWorldNeedsUpdate = true;
@@ -1327,9 +1414,21 @@ class Game {
     this.vmReload = (this.vmReload || 0) + (rel - (this.vmReload || 0)) * Math.min(1, dt * 10);
     this.vm.position.set(7 + Math.sin(t) * 0.5 * bob, -7.5 + Math.abs(Math.cos(t)) * 0.4 * bob - this.vmReload * 6, -13 + this.kick * 1.6);
     this.vm.rotation.set(this.kick * 0.06 - this.vmReload * 0.5, 0, 0);
+    // knife swing: sideways slash (alternating sides) or a forward stab
+    const sw = this.vmKnifeSwing;
+    if (sw && (sw.t += dt) >= sw.dur) this.vmKnifeSwing = null;
+    if (isKnife && this.vmKnifeSwing) {
+      const s = this.vmKnifeSwing, e = Math.sin(Math.min(1, s.t / s.dur) * Math.PI);
+      if (s.stab) { this.vm.position.z -= e * 5; this.vm.position.y += e * 1.4; this.vm.rotation.x -= e * 0.22; }
+      else {
+        this.vm.position.x += s.dir * e * 2.4; this.vm.position.z -= e * 2.4; this.vm.position.y += e * 0.6;
+        this.vm.rotation.y += s.dir * e * 0.5; this.vm.rotation.z += s.dir * e * 0.35; this.vm.rotation.x -= e * 0.12;
+      }
+    }
     this.flashT -= dt;
-    this.muzzle.visible = this.flashT > 0;
-    if (isPistol) this.muzzle.position.set(0, 0.5, -13);
+    this.muzzle.visible = this.flashT > 0 && !isKnife;
+    if (isKnife) { /* no muzzle flash on the knife */ }
+    else if (isPistol) this.muzzle.position.set(0, 0.5, -13);
     else if (fp) this.muzzle.position.set(...fp.muzzle);
     else if (realRifle) this.muzzle.position.set(...this.vmMuzzlePos[rifleId]);
     else this.muzzle.position.set(0, 0.5, -33);
@@ -1370,8 +1469,8 @@ class Game {
     $('hp').textContent = Math.max(0, Math.ceil(p.health));
     $('ar').textContent = p.armor;
     $('weapon-name').textContent = w.reloading ? 'Reloading…' : w.def.name;
-    $('mag').textContent = w.ammo;
-    $('reserve').textContent = w.infinite ? '/ ∞' : '/ ' + w.reserve;
+    if (w.def.melee) { $('mag').textContent = '—'; $('reserve').textContent = ''; }
+    else { $('mag').textContent = w.ammo; $('reserve').textContent = w.infinite ? '/ ∞' : '/ ' + w.reserve; }
 
     const sp = $('speedo');
     sp.classList.toggle('hidden', !this.settings.showSpeed);
@@ -1530,7 +1629,7 @@ class Game {
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === c;
       if (!locked && this.tuning) { // spectate tuning panel: free mouse, game keeps running, no menu
-        this.keys.clear(); this.mouseDown = false;
+        this.keys.clear(); this.mouseDown = false; this.mouseRightDown = false;
         $('tuner').classList.remove('hidden');
         this.specTuners?.forEach(t => t.refresh());
         return;
@@ -1541,7 +1640,7 @@ class Game {
       $('menu').classList.toggle('hidden', locked);
       $('hud').classList.toggle('hidden', !locked && !this.everPlayed);
       if (locked) { this.everPlayed = true; $('hud').classList.remove('hidden'); }
-      else { this.keys.clear(); this.mouseDown = false; $('stats-overlay').classList.add('hidden'); this.renderMenuStats(); }
+      else { this.keys.clear(); this.mouseDown = false; this.mouseRightDown = false; $('stats-overlay').classList.add('hidden'); this.renderMenuStats(); }
     });
     document.addEventListener('mousemove', (e) => {
       if (this.paused || this.tuning) return;
@@ -1563,10 +1662,13 @@ class Game {
         else if (e.button === 2) this.cycleSpecView(-1);
         return;
       }
-      if (e.button !== 0) return;
-      this.mouseDown = true; this.clickQueued = true;
+      if (e.button === 0) { this.mouseDown = true; this.clickQueued = true; }
+      else if (e.button === 2) { this.mouseRightDown = true; this.stabQueued = true; }
     });
-    document.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; });
+    document.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.mouseDown = false;
+      else if (e.button === 2) this.mouseRightDown = false;
+    });
     document.addEventListener('keydown', (e) => {
       if (this.paused) return;
       if (this.tuning) { // panel open: only B (back) and Esc (menu); other keys work normally on the sliders
@@ -1617,6 +1719,8 @@ class Game {
           break;
         case 'Digit1': this.switchWeapon(p.primary); break;
         case 'Digit2': this.switchWeapon('pistol'); break;
+        case 'Digit3': this.switchWeapon('knife'); break;
+        case 'KeyV': this.toggleKnife(); break;
         case 'KeyQ': this.switchWeapon(p.lastWeapon); break;
         case 'Tab': $('stats-overlay').innerHTML = this.net ? this.net.tableHtml() : this.statsHtml(); $('stats-overlay').classList.remove('hidden'); break;
       }
@@ -1648,6 +1752,9 @@ class Game {
     const w = p.weapon;
     w.reloadEnd = 0;
     w.nextFire = Math.max(w.nextFire, this.now + 0.4); // draw time
+    if (w.def.melee) w.nextStab = Math.max(w.nextStab, this.now + 0.4);
+    this.vmKnifeSwing = null;
+    if (w.def.melee && !this.headless) this.sound.knife('deploy');
   }
 }
 

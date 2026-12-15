@@ -1,12 +1,12 @@
 import * as THREE from './three.js';
 
-// CS2 weapon skins: the default AK-47 and M4A4 world models + textures extracted from the local CS2 install by
+// CS2 weapon skins: the default AK-47, M4A4 and knife world models + textures extracted from the local CS2 install by
 // tools/extract_weapons.py into src/assets/weapons/. Meshes are in the weapon-bone frame of the agents' `wpn` bone
-// (x = barrel forward, y = left, z = up, origin at the trigger/grip area), so they slot straight onto that bone and
-// onto a first-person holder rotated by the same Source -> simulator-space matrix the agents use.
+// (x = barrel / blade forward, y = left, z = up, origin at the trigger/grip area), so they slot straight onto that bone
+// and onto a first-person holder rotated by the same Source -> simulator-space matrix the agents use.
 const BASE = new URL('./assets/weapons/', import.meta.url).href;
 export const CONV = new THREE.Matrix4().set(0, -1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 1);
-export const WEAPON_IDS = ['ak47', 'm4a4'];
+export const WEAPON_IDS = ['ak47', 'm4a4', 'knife'];
 const models = new Map();
 let preloadPromise = null;
 
@@ -63,7 +63,7 @@ function loadWeapon(id) {
   ]).then(([meta, buf]) => { const w = parseWeapon(id, meta, buf); models.set(id, w); return w; });
 }
 
-// Loads both weapon models. Resolves to false when the assets are missing (the simulator then keeps the box guns).
+// Loads the weapon models. Resolves to false when the assets are missing (the simulator then keeps the box guns).
 export function preloadWeapons() {
   if (!preloadPromise) {
     preloadPromise = Promise.all(WEAPON_IDS.map(loadWeapon)).then(() => true).catch(e => {

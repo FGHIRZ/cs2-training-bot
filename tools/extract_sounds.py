@@ -37,6 +37,15 @@ SOUNDS = {
         'rifle': ['sounds/weapons/clipempty_rifle'],
         'pistol': ['sounds/weapons/clipempty_pistol'],
     },
+    # Weapon_Knife.Slash / .Stab / .Hit / .HitWall / .Deploy from game_sounds_weapons.vsndevts_c
+    'knife': {
+        'slash': ['sounds/weapons/knife/knife_slash1', 'sounds/weapons/knife/knife_slash2'],
+        'stab': ['sounds/weapons/knife/knife_stab'],
+        'hit': ['sounds/weapons/knife/knife_hit1', 'sounds/weapons/knife/knife_hit2'],
+        'hitWall': ['sounds/weapons/knife/knife_hit_01', 'sounds/weapons/knife/knife_hit_02', 'sounds/weapons/knife/knife_hit_03',
+                    'sounds/weapons/knife/knife_hit_04', 'sounds/weapons/knife/knife_hit_05'],
+        'deploy': ['sounds/weapons/knife/knife_deploy1'],
+    },
 }
 
 

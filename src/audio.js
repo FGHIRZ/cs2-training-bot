@@ -1,9 +1,9 @@
 import { UNITS_PER_M } from './config.js';
 
 // Sound kit: CS2 sound samples extracted from the local install by tools/extract_sounds.py (src/assets/sounds/:
-// weapon shots + distant variants, hit feedback, concrete footsteps, dry fire), played through WebAudio with
-// positional panners. UI tones (hit-kill / round start / hurt) stay tiny synthesized beeps; if the samples are
-// missing, shots / hits / steps fall back to the old synthesized noise.
+// weapon shots + distant variants, hit feedback, concrete footsteps, dry fire, knife swing / hit / wall / deploy),
+// played through WebAudio with positional panners. UI tones (hit-kill / round start / hurt) stay tiny synthesized
+// beeps; if the samples are missing, shots / hits / steps / knife sounds fall back to synthesized noise.
 const BASE = new URL('./assets/sounds/', import.meta.url).href;
 let manifestPromise = null;
 function loadManifest() {
@@ -135,6 +135,27 @@ export class Sound {
     const buf = this._pick('dry', isPistol ? 'pistol' : 'rifle');
     if (buf) { this._play(buf, null, 0.5); return; }
     this._beep(1800, 0.03, 0.1, 'square');
+  }
+  // knife sounds (Weapon_Knife.Slash / .Stab / .Hit / .HitWall / .Deploy in CS2's game_sounds_weapons):
+  // kind = 'slash' (miss swing) | 'stab' (stab hits a player) | 'hit' (slash hits a player) | 'hitWall' | 'deploy'.
+  // pos = world position for other players' swings, null for your own.
+  knife(kind, pos = null) {
+    if (!this.ctx) return;
+    const buf = this._pick('knife', kind);
+    if (buf) {
+      const gain = { slash: 0.55, stab: 0.85, hit: 0.75, hitWall: 0.6, deploy: 0.5 }[kind] ?? 0.6;
+      const rate = (kind === 'slash' || kind === 'hit') ? 0.95 + Math.random() * 0.1 : 1;
+      this._play(buf, pos, gain, rate);
+      return;
+    }
+    const c = this.ctx, t = c.currentTime, src = c.createBufferSource(); src.buffer = this.noise;
+    const f = c.createBiquadFilter();
+    const swish = kind === 'slash' || kind === 'deploy';
+    f.type = swish ? 'bandpass' : 'lowpass';
+    f.frequency.setValueAtTime(swish ? 1800 : 700, t);
+    if (swish) f.frequency.exponentialRampToValueAtTime(600, t + 0.12);
+    const g = c.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    src.connect(f).connect(g).connect(this._out(pos)); src.start(t); src.stop(t + 0.16);
   }
   kill() { this._beep(660, 0.08, 0.15, 'triangle'); setTimeout(() => this._beep(990, 0.12, 0.15, 'triangle'), 70); }
   roundStart() { this._beep(520, 0.15, 0.12, 'sine'); }

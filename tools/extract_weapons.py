@@ -1,4 +1,4 @@
-"""Extract the default AK-47 and M4A4 weapon skins (world models, textures) from your CS2 install into
+"""Extract the default AK-47, M4A4 and knife skins (world models, textures) from your CS2 install into
 src/assets/weapons/, for the first-person viewmodel and the guns the agents hold.
 
     python tools/extract_weapons.py [--cs2 "<CS2>/game/csgo/pak01_dir.vpk"] [--out src/assets/weapons]
@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEAPONS = {
     'ak47': ('weapons/models/ak47/weapon_rif_ak47', 'AK-47'),
     'm4a4': ('weapons/models/m4a4/weapon_rif_m4a4', 'M4A4'),
+    'knife': ('weapons/models/knife/knife_default_ct/weapon_knife_default_ct', 'Knife'),
 }
 
 
@@ -170,6 +171,9 @@ def extract_weapon(V, wid, res_path, name, outdir, cache):
     assert sk['m_boneName'][0] == 'weapon'
     assert max(abs(x) for x in sk['m_boneRotParent'][0][:3]) < 1e-4, 'expected identity weapon bone rotation'
     dflt = data['m_nDefaultMeshGroupMask']; groups = data['m_refMeshGroupMasks']
+    # Knife models are authored with the blade along +Z; turn them +90° about Y so the blade points along +X like
+    # the guns' barrels (still the weapon-bone frame: origin at the grip, y left, z up).
+    knife_rot = '/knife/' in res_path
     wdir = os.path.join(outdir, wid)
     os.makedirs(os.path.join(wdir, 'textures'), exist_ok=True)
     out = bytearray(); streams = []; prims = []; mats = {}
@@ -181,6 +185,9 @@ def extract_weapon(V, wid, res_path, name, outdir, cache):
         stream_ids = []
         for vb in em['m_vertexBuffers']:
             pos, normal, uv = decode_stream(vb, bl, origin)
+            if knife_rot:
+                pos = np.stack([pos[:, 2], pos[:, 1], -pos[:, 0]], axis=1)
+                normal = np.stack([normal[:, 2], normal[:, 1], -normal[:, 0]], axis=1)
             n = len(pos)
             def put(arr, dt='<f4'):
                 nonlocal out
@@ -240,7 +247,7 @@ def main():
     for wid in a.weapons:
         res_path, name = WEAPONS[wid]
         extract_weapon(V, wid, res_path, name, a.out, cache)
-    json.dump({'weapons': {wid: wid + '/model.json' for wid in a.weapons}}, open(os.path.join(a.out, 'index.json'), 'w'), indent=1)
+    json.dump({'weapons': {wid: wid + '/model.json' for wid in WEAPONS if os.path.exists(os.path.join(a.out, wid, 'model.json'))}}, open(os.path.join(a.out, 'index.json'), 'w'), indent=1)
 
 
 if __name__ == '__main__':

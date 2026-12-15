@@ -61,5 +61,28 @@
   "pistol": [
    "clipempty_pistol.wav"
   ]
+ },
+ "knife": {
+  "slash": [
+   "knife_slash1.wav",
+   "knife_slash2.wav"
+  ],
+  "stab": [
+   "knife_stab.wav"
+  ],
+  "hit": [
+   "knife_hit1.wav",
+   "knife_hit2.wav"
+  ],
+  "hitWall": [
+   "knife_hit_01.mp3",
+   "knife_hit_02.mp3",
+   "knife_hit_03.mp3",
+   "knife_hit_04.mp3",
+   "knife_hit_05.mp3"
+  ],
+  "deploy": [
+   "knife_deploy1.wav"
+  ]
  }
 }

@@ -35,11 +35,14 @@ export class WeaponState {
     this.punch = { p: 0, y: 0 }; // aim punch in degrees (bullet offset from the view angles)
     this.lastShot = -10;
     this.infinite = false;
+    this.nextStab = 0;       // melee: next allowed stab time
+    this.lastSlashAt = -10;  // melee: previous slash time + whether it connected (first swing / follow-up)
+    this.lastSlashHit = false;
   }
   get reloading() { return this.reloadEnd > 0; }
 
   startReload(now) {
-    if (this.reloading || this.ammo >= this.def.mag || (!this.infinite && this.reserve <= 0)) return false;
+    if (this.def.melee || this.reloading || this.ammo >= this.def.mag || (!this.infinite && this.reserve <= 0)) return false;
     this.reloadEnd = now + this.def.reloadTime;
     return true;
   }
@@ -59,10 +62,11 @@ export class WeaponState {
   }
 
   // called when the body touches the ground after being in the air
-  onLand() { this.penalty += this.def.inacc.land; }
+  onLand() { if (!this.def.melee) this.penalty += this.def.inacc.land; }
 
   update(dt, now, body) {
     const d = this.def;
+    if (d.melee) return; // the knife has no accuracy penalty / recoil to update
     if (this.reloading && now >= this.reloadEnd) {
       const need = d.mag - this.ammo;
       const take = this.infinite ? need : Math.min(need, this.reserve);
@@ -119,8 +123,31 @@ export class WeaponState {
     return body.onGround && body.speed2d <= this.def.maxSpeed * RECOIL.lowSpeed;
   }
 
-  canFire(now) {
+  // stab = false: primary (slash / gun shot), true: knife secondary (stab)
+  canFire(now, stab = false) {
+    if (this.def.melee) return now >= (stab ? this.nextStab : this.nextFire);
     return !this.reloading && this.ammo > 0 && now >= this.nextFire;
+  }
+
+  // Knife timing after a slash (stab = false) or stab (stab = true), as in CKnife::SwingOrStab.
+  knifeAttack(now, stab, hit) {
+    const m = this.def.melee;
+    if (stab) {
+      const delay = hit ? m.stab.hitDelay : m.stab.missDelay;
+      this.nextFire = this.nextStab = now + delay;
+    } else {
+      const delay = hit ? m.slash.hitDelay : m.slash.missDelay;
+      this.nextFire = now + delay;
+      this.nextStab = now + m.otherDelay;
+      this.lastSlashAt = now; this.lastSlashHit = hit;
+    }
+    this.lastShot = now;
+  }
+
+  // true while the next slash is the full-damage "first swing" (the first swing since the last one's window ended)
+  knifeFirstSwing(now) {
+    const s = this.def.melee.slash;
+    return now - this.lastSlashAt > (this.lastSlashHit ? s.hitDelay : s.missDelay) + 0.4;
   }
 
   // Fires one bullet. Returns {dp, dy} bullet offset from the view angles, in degrees.
@@ -155,8 +182,8 @@ export class WeaponState {
   }
 }
 
-export function computeDamage(def, group, dist, armored, helmet) {
-  let dmg = def.damage * Math.pow(def.rangeMod, dist / 500);
+export function computeDamage(def, group, dist, armored, helmet, base = def.damage) {
+  let dmg = base * Math.pow(def.rangeMod, dist / 500);
   if (group === 'head') dmg *= def.hsMult;
   else if (group === 'stomach') dmg *= 1.25;
   else if (group === 'legs') dmg *= 0.75;
@@ -169,8 +196,8 @@ export function computeDamage(def, group, dist, armored, helmet) {
 //   chest / stomach  no armour: 0.1 × pre-armour damage, kevlar (armor > 0): 0.005 × pre-armour damage, clamp 4°
 //   head  no helmet: 0.5 × headshot damage, clamp 12°;  with a helmet: none
 //   arms / legs / neck: none
-export function flinchPunch(def, group, dist, armored, helmet) {
-  const dmg = def.damage * Math.pow(def.rangeMod, dist / 500);
+export function flinchPunch(def, group, dist, armored, helmet, base = def.damage) {
+  const dmg = base * Math.pow(def.rangeMod, dist / 500);
   if (group === 'head') {
     if (helmet) return 0;
     return Math.min(AIM_PUNCH.head * dmg * def.hsMult, AIM_PUNCH.headMax);
@@ -181,8 +208,8 @@ export function flinchPunch(def, group, dist, armored, helmet) {
 }
 
 // add the kick to a victim's decaying aim punch (target.aimPunch, degrees), clamped like the raw aim punch angle
-export function addFlinch(target, def, group, dist, armored, helmet) {
-  const v = flinchPunch(def, group, dist, armored, helmet);
+export function addFlinch(target, def, group, dist, armored, helmet, base = def.damage) {
+  const v = flinchPunch(def, group, dist, armored, helmet, base);
   if (!v) return;
   const max = group === 'head' ? AIM_PUNCH.headMax : AIM_PUNCH.bodyMax;
   target.aimPunch = Math.min(max, (target.aimPunch || 0) + v);
