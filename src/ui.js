@@ -1,7 +1,7 @@
 import { BOT_PRESETS } from './config.js';
 import { MAPS, DUEL_MAPS } from './maps.js';
 import { cleanRoom } from './net/online.js';
-import { Trainer, OPPONENTS, METHODS } from './ai/evolve.js';
+import { loadProfile, saveProfile, clearProfile, profileHtml, onProfileChange } from './aimtest/profile.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,7 +15,7 @@ const BOT_SLIDERS = [
   ['complexityTolerance', 'Head even on tricky movement', 0, 1, 0.05, '%'],
   ['#', 'Aim'],
   ['trackDelayMs', 'Aim delay (tracking)', 20, 300, 5, 'ms'],
-  ['anticipation', 'Leads moving targets', 0, 1, 0.05, '%'],
+  ['anticipation', 'Predicts movement (leads movers)', 0, 1, 0.05, '%'],
   ['aimFreq', 'Speed when far (flick)', 1.5, 14, 0.1, ' Hz'],
   ['aimFreqNear', 'Speed when close (settle)', 1, 14, 0.1, ' Hz'],
   ['aimNearDeg', 'Close means within', 0.5, 10, 0.5, '°'],
@@ -134,10 +134,10 @@ export function mountBotTuner(box, presetSel, prefix, state, onChange) {
 export function initMenu(game) {
   const s = game.settings;
   initLab(game);
-  initAiLab(game);
   initOnline(game);
+  initAimProfile(game);
 
-  // menu tabs: Play / Settings / Stats / AI labs / Controls
+  // menu tabs: Play / Settings / Stats / Meta lab / Controls
   const showTab = (t) => {
     for (const b of document.querySelectorAll('.tab-btn')) b.classList.toggle('on', b.dataset.tab === t);
     for (const p of document.querySelectorAll('#menu .tab')) p.classList.toggle('hidden', p.id !== 'tab-' + t);
@@ -154,7 +154,7 @@ export function initMenu(game) {
   const showForMode = () => {
     const tags = new Set([s.mode]);
     if (s.mode === 'spec') {
-      tags.add({ site: 'spec-site', aim: 'spec-aim', ai: 'spec-ai' }[s.specRounds] || 'spec-duel');
+      tags.add({ site: 'spec-site', aim: 'spec-aim' }[s.specRounds] || 'spec-duel');
       if (s.specRounds === 'site' && Object.keys(MAPS[s.specMap]?.sites || {}).length > 1) tags.add('spec-site-2');
     }
     for (const el of document.querySelectorAll('#menu [data-when]'))
@@ -163,7 +163,7 @@ export function initMenu(game) {
     const aim = s.mode === 'spec' && s.specRounds === 'aim';
     $('specA-label').textContent = aim ? 'Shooter (AK-47)' : site ? 'CTs (blue, M4A4)' : 'Blue bot (M4A4)';
     $('specB-label').textContent = site ? 'Ts (orange, AK-47)' : 'Orange bot (AK-47)';
-    $('mode-title').textContent = { duel: 'Duel', spray: 'Spray lab', strafe: 'Counter-strafe', spec: 'Spectate', online: 'Online' }[s.mode] || 'Duel';
+    $('mode-title').textContent = { duel: 'Duel', spray: 'Spray lab', strafe: 'Counter-strafe', spec: 'Spectate', online: 'Online', aimtest: 'Aim test' }[s.mode] || 'Duel';
   };
 
   const mapSel = $('map'), setupSel = $('setup');
@@ -190,7 +190,6 @@ export function initMenu(game) {
   bind('specB', 'specB');
   bind('specRounds', 'specRounds', s, v => v, 'value', () => showForMode());
   bind('specSite', 'specSite');
-  bind('aiOpp', 'aiOpp');
   bind('specTeam', 'specTeam', s, v => +v);
   bind('specMap', 'specMap', s, v => v, 'value', () => showForMode());
   showForMode();
@@ -343,84 +342,27 @@ function labReport(game) {
   return html;
 }
 
-// ---------------------------------------------------------------- AI training panel
-function initAiLab(game) {
-  const T = () => (game.ai ||= new Trainer());
-  const run = $('ai-run'), status = $('ai-status'), cv = $('ai-chart'), against = $('ai-against');
-  against.innerHTML = Object.entries(OPPONENTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-  against.addEventListener('change', () => { const t = T(); t.opp = against.value; t.save(); show(); });
-  const method = $('ai-method');
-  method.innerHTML = Object.entries(METHODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-  method.addEventListener('change', () => {
-    const t = T(); t.algo = method.value;
-    if (t.algo === 'es') { t.m.fill(0); t.v.fill(0); } // fresh optimiser state around the arena's champion
-    t.save(); show();
-  });
-  let rps = 0;
-  const show = () => {
-    const t = T(), last = t.history[t.history.length - 1];
-    status.textContent = t.phase ? t.phase : t.gen === 0 ? 'Not trained yet.'
-      : `Generation ${t.gen} · ${(t.rounds / 1000).toFixed(0)}k duels${t.running && rps ? ` · ${Math.round(rps)} duels/s on ${t.workers.length} cores` : ''}`
-        + (last ? ` · champion beats ${last.opp === 'adad' ? 'the ADAD bot' : 'the scripted bot'} ${Math.round(last.yard * 100)}%` : '')
-        + (t.algo === 'arena' ? ' · arena: the bots fight each other; "Train against" only picks the bot the chart measures against' : '');
-    if (t.algo === 'hunt' && last?.algo === 'hunt') status.textContent = `Generation ${t.gen}${t.running && rps ? ` · ${Math.round(rps)} duels/s` : ''} · hunter kills the scripted dodger ${Math.round(last.yard * 100)}%${last.killT ? ` in ${last.killT.toFixed(1)} s` : ''} · survivor outlives the scripted hunter ${Math.round(last.yard2 * 100)}% · in training, hunters kill ${Math.round(last.popKill * 100)}%`;
-    against.value = t.opp; method.value = t.algo;
-    run.textContent = t.running ? 'Pause training' : t.gen ? 'Resume training' : 'Start training';
-    drawAiChart(cv, t.history);
-  };
-  run.addEventListener('click', () => {
-    const t = T();
-    if (t.running) { t.stop(); show(); return; }
-    t.start((h, r) => { rps = r; show(); });
-    setTimeout(show, 50);
-    show();
-  });
-  $('ai-export').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(T().toJSON())], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ai-gen${T().gen}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-  $('ai-import').addEventListener('click', () => $('ai-file').click());
-  $('ai-file').addEventListener('change', async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try {
-      const t = T(); if (t.running) t.stop();
-      if (!t.fromJSON(JSON.parse(await f.text()))) status.textContent = 'That file is from another version of the AI.';
-      else { t.save(); show(); }
-    } catch { status.textContent = 'Could not read that file.'; }
-    e.target.value = '';
-  });
-  $('ai-reset').addEventListener('click', () => {
-    if (!confirm('Forget all training and start from random networks?')) return;
-    const t = T(); t.stop(); t.reset(); show();
-  });
+// ---------------------------------------------------------------- Aim test: your measured profile
+function initAimProfile(game) {
+  const show = () => { $('aim-profile').innerHTML = profileHtml(loadProfile()); };
+  onProfileChange(() => { show(); game.specTuners?.forEach(t => t.refresh()); });
   show();
-}
-
-// champion vs scripted bot win rate per generation: dots raw, line averaged over 10 generations
-function drawAiChart(cv, hist) {
-  const hunt = hist.length && hist[hist.length - 1].algo === 'hunt';
-  if (hunt) hist = hist.filter(h => h.algo === 'hunt');
-  const x = cv.getContext('2d'), W = cv.width, H = cv.height, L = 34, B = 18;
-  x.clearRect(0, 0, W, H);
-  x.font = '11px system-ui'; x.fillStyle = '#8a93a6'; x.strokeStyle = 'rgba(255,255,255,0.08)';
-  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
-    const y = H - B - v * (H - B - 8);
-    x.beginPath(); x.moveTo(L, y); x.lineTo(W - 6, y); x.stroke();
-    x.fillText(Math.round(v * 100) + '%', 2, y + 4);
-  }
-  if (!hist.length) { x.fillText('Win rate against the scripted bot appears here once training runs.', L + 8, H / 2); return; }
-  if (hunt) { x.fillStyle = '#7fb2ff'; x.fillText('hunter: kills scripted dodger', L + 8, 12); x.fillStyle = '#ffb26b'; x.fillText('survivor: outlives scripted hunter', L + 190, 12); x.fillStyle = '#8a93a6'; }
-  const n = hist.length, px = (i) => L + (n < 2 ? 0 : i / (n - 1)) * (W - L - 10), py = (v) => H - B - v * (H - B - 8);
-  x.fillText(`generation ${hist[n - 1].gen}`, W - 110, H - 4); x.fillText('0', L, H - 4);
-  x.fillStyle = 'rgba(127,178,255,0.35)';
-  hist.forEach((h, i) => x.fillRect(px(i) - 1, py(h.yard) - 1, 2, 2));
-  x.strokeStyle = '#7fb2ff'; x.lineWidth = 2; x.beginPath();
-  hist.forEach((h, i) => { const a = hist.slice(Math.max(0, i - 9), i + 1), m = a.reduce((s, q) => s + q.yard, 0) / a.length; i ? x.lineTo(px(i), py(m)) : x.moveTo(px(i), py(m)); });
-  x.stroke(); x.lineWidth = 1;
-  if (hunt) {
-    x.strokeStyle = '#ffb26b'; x.lineWidth = 2; x.beginPath();
-    hist.forEach((h, i) => { const a = hist.slice(Math.max(0, i - 9), i + 1), m = a.reduce((s, q) => s + q.yard2, 0) / a.length; i ? x.lineTo(px(i), py(m)) : x.moveTo(px(i), py(m)); });
-    x.stroke(); x.lineWidth = 1;
-  }
+  $('ap-export').addEventListener('click', () => {
+    const p = loadProfile(); if (!p) return;
+    const blob = new Blob([JSON.stringify(p)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'my-aim-profile.json'; a.click();
+  });
+  $('ap-import').addEventListener('click', () => $('ap-file').click());
+  $('ap-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { const p = JSON.parse(await f.text()); if (!p?.params) throw 0; saveProfile(p); }
+    catch { $('aim-profile').insertAdjacentHTML('afterbegin', '<p class="note" style="color:#ff8b8b">Not an aim profile file.</p>'); }
+  });
+  $('ap-delete').addEventListener('click', () => {
+    if (!loadProfile() || !confirm('Delete your measured aim profile? The "You" bot level goes away.')) return;
+    const s = game.settings;
+    for (const k of ['botPreset', 'specA', 'specB']) if (s[k] === 'you') { s[k] = 'medium'; const el = $(k); if (el) el.value = 'medium'; }
+    game.saveSettings(); clearProfile(); game.applySettings();
+  });
 }

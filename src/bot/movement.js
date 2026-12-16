@@ -75,7 +75,6 @@ function fightMove(bot, now) {
     };
   }
   const c = bot.combat;
-  if (P.adad) return adadMove(bot, now, c);
   const midBurst = bot.burstLeft > 0 && bot.weapon.recoilIdx > 0.5;
   if (!c.strafe) return counterStrafe(bot);                      // stands and fights
   if (midBurst && P.counterStrafe) return counterStrafe(bot);    // stops for the rest of the burst
@@ -93,24 +92,6 @@ function fightMove(bot, now) {
     c.dir *= -1; c.legEnd = now + legTime(P);
   }
   return { wx: side.x * c.dir, wz: side.z * c.dir, speed: bot.weapon.def.maxSpeed };
-}
-
-// The simple ADAD pattern (P.adad): strafe one way for adadLegMs, counter-strafe, stand until it has fired one shot
-// (or adadWaitMs passed without a shot), then strafe the other way. The first leg is half as long, so it swings
-// around where the fight started.
-function adadMove(bot, now, c) {
-  const b = bot.body, P = bot.p;
-  if (!c.phase) { c.phase = 'move'; c.until = now + P.adadLegMs / 2000; }
-  if (c.phase === 'move' && now >= c.until) { c.phase = 'stop'; c.stopAt = now; }
-  if (c.phase === 'stop') {
-    const shot = bot.lastShotAt !== undefined && bot.lastShotAt > c.stopAt;
-    if ((shot && bot.burstLeft <= 0) || now - c.stopAt > P.adadWaitMs / 1000) { c.phase = 'move'; c.dir *= -1; c.until = now + P.adadLegMs / 1000; }
-    else return counterStrafe(bot);
-  }
-  const to = bot.foe().body.pos.clone().sub(b.pos); to.y = 0;
-  if (to.lengthSq() < 1) return counterStrafe(bot);
-  to.normalize();
-  return { wx: -to.z * c.dir, wz: to.x * c.dir, speed: bot.weapon.def.maxSpeed };
 }
 
 // is there a wall (taller than a step) or a drop (more than a step) just ahead in direction d?

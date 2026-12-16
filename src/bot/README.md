@@ -5,7 +5,7 @@ Each module does one job, so you can change how the bot aims without touching ho
 | File | Job |
 |---|---|
 | `index.js` | `Bot`: owns the state (body, weapon, hitboxes) and runs one tick: perception → reaction → movement → targeting → aim → fire |
-| `perception.js` | Can I see the target? Short memory of where its head/chest were (for tracking delay) and a 0..1 **movement complexity** score |
+| `perception.js` | Can I see the target (on my screen, not behind a wall)? Short memory of where its head/chest were (for tracking delay), a 0..1 **movement complexity** score, and **movement prediction** |
 | `targeting.js` | Head or body, from the target's movement complexity |
 | `aim.js` | The **aim spring** that moves the crosshair, plus the one-off flick misjudgement |
 | `spray.js` | The bot's **learned version of the recoil pattern**, which it pulls against |
@@ -18,11 +18,12 @@ Skill parameters live in `BOT_PRESETS` in `src/config.js`. Every slider in the m
 
 ## One tick
 
-1. **Perception.** Records the target's head/chest/velocity. Checks the view cone (75°) plus line of sight to the head or chest.
+1. **Perception.** Records the target's head/chest/velocity. It sees the target only inside its view, the same as a player's screen in CS2 at 16:9 (106° wide, 74° tall, from where it looks, pitch included), plus line of sight to the head or chest. With several enemies it picks the visible one closest to its crosshair; it never reacts to one it can't see.
+   **Movement prediction** (`predict`, drawn in Aim calibration, used by the aim, step 5): from the last moment it saw the target (as old as its tracking delay), it plays the movement forward with the velocity it saw plus the acceleration it saw over the 0.1 s before (fading out over 0.15 s, so a stop it saw starting finishes), capped at running speed, with gravity in the air. It gives where the head is now and in 0.1 / 0.2 / 0.3 s.
 2. **Reaction.** On first sight it waits `reactionMs ± reactionJitterMs` before acting. At that moment it also rolls its intent for the fight (head with probability `headPreference`, else chest).
 3. **Movement.** `moveIntent`, then physics. The role's movement (peek, hold, jiggle) applies until the bot has reacted to an enemy; then it switches to fight movement until it loses track of it.
 4. **Targeting.** Head if it intends the head and the target's movement complexity is under `complexityTolerance`, otherwise chest. Hysteresis is ±0.08.
-5. **Aim.** The point it aims at is the target part as seen `trackDelayMs` ago, pushed forward along the velocity seen then by `anticipation × delay`. Then:
+5. **Aim.** The point it wants to aim at: the target part as seen `trackDelayMs` ago, moved `anticipation` (0..1) of the way to its movement prediction for *now + the motor's own lag* (`motorLag` in `aim.js`: how far a settled crosshair trails a steady mover, about 50 ms for Hard). So a bot that trusts its prediction makes up for both its delay and its hand trailing behind. Easy (0) aims where it saw the target. Then:
    - plus the motor's movement error (drawn when the wanted point jumps, corrected over `errorTau`);
    - minus the recoil as the bot remembers it (`spray.js`).
 
@@ -44,7 +45,7 @@ The total is clamped to 1 and smoothed with a 0.15 s time constant. A target sta
 
 ## Aim spring (aim.js)
 
-The aim motor (`aim.js`). The bot decides where it **wants** to aim: the enemy's head or chest as it perceives it (`trackDelayMs` old, led by `anticipation`), plus the recoil it expects; or its pre-aim spot. The motor gets the crosshair there like a hand:
+The aim motor (`aim.js`). The bot decides where it **wants** to aim: the enemy's head or chest as it perceives it (`trackDelayMs` old, moved toward its movement prediction by `anticipation`), plus the recoil it expects; or its pre-aim spot. The motor gets the crosshair there like a hand:
 
 - **Movements and error.** When the wanted point jumps by more than 1° in a tick (first sight, new target, new pre-aim angle), a new movement starts and its endpoint is misjudged: a random error with a standard deviation of `aimErrorPct` × the size of the movement (vertical 60%). The bot fires when the crosshair reaches the point it *believes* in, so an uncorrected error is a miss. The error is corrected over `errorTau`.
 - **Fast and rough far, slow and precise close.** A spring pulls the crosshair (`accel = w²·(target − aim) − c·velocity`). Its stiffness is `aimFreq` far away and `aimFreqNear` within `aimNearDeg`, blended up to 4 × `aimNearDeg`. The braking `c` stays the far spring's, so close in the motion is over-damped: it creeps onto the point instead of swinging past. `aimDamping` below 1 lets the fast phase overshoot. Turn speed is capped at 2000 °/s; the spring runs at 256 Hz.

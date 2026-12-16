@@ -23,6 +23,14 @@ const JUMP_DEG = 1;     // the wanted point moving more than this in one tick st
 //
 // Tuning, per skill level: delay = reactionMs (first sight) and trackDelayMs (perception, how old the information
 // the bot aims at is); error = aimErrorPct, errorTau, aimNoiseDeg; speed = aimFreq, aimFreqNear, aimNearDeg, aimDamping.
+// How far (in seconds) this motor's crosshair trails a target moving at a steady speed, once settled: the close-in
+// spring (aimFreqNear) against the braking of the far one (aimDamping, aimFreq). Steady-state lag of a spring-damper
+// following a ramp = damping / stiffness. Hard: about 50 ms, Easy: about 75 ms.
+export function motorLag(P) {
+  const wf = 2 * Math.PI * (P.aimFreq ?? 5), wn = 2 * Math.PI * (P.aimFreqNear ?? P.aimFreq ?? 5);
+  return Math.max(0, Math.min(0.15, 2 * (P.aimDamping ?? 0.7) * wf / (wn * wn)));
+}
+
 export class AimSpring {
   constructor() { this.reset(); }
   reset() { this.vy = 0; this.vp = 0; this.ny = 0; this.np = 0; this.oy = 0; this.op = 0; this.ly = null; this.lp = 0; }

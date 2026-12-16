@@ -7,8 +7,7 @@ import { Perception } from './perception.js';
 import { rollIntent, chooseAimPart } from './targeting.js';
 import { AimSpring } from './aim.js';
 import { SprayModel } from './spray.js';
-import { moveIntent, counterStrafe } from './movement.js';
-import { AIM_X_UNITS, AIM_CHAIN } from '../ai/brain.js';
+import { moveIntent } from './movement.js';
 import { BotView } from './view.js';
 
 // A tunable opponent. One tick:
@@ -98,17 +97,20 @@ export class Bot {
 
   foe() { return this.target || this.game.player; }
 
-  // teams: fight the nearest enemy in sight; switching target restarts the reaction (a new enemy to react to)
+  // teams: fight an enemy it can SEE (on its screen, not behind a wall): the one closest to its crosshair, as a
+  // player would. Switching target restarts the reaction (a new enemy to react to). With nobody in sight it keeps
+  // the last one (or the nearest) only as a memory: it reacts to and shoots only what it sees.
   pickTarget(now) {
     const cur = this.target;
     if (cur?.alive && this.seenAt !== null) return; // in a fight: stay on it
     if (now < this.nextScan && cur?.alive) return;
     this.nextScan = now + 0.05;
     let best = null, bd = Infinity;
+    const eye = this.eyePos();
     for (const e of this.enemies) {
-      if (!e.alive) continue;
-      const d = e.body.pos.distanceToSquared(this.body.pos);
-      if (d < bd && this.perception.canSee(e)) { bd = d; best = e; }
+      if (!e.alive || !this.perception.canSee(e)) continue;
+      const a = anglesTo(eye, e.chestPos()), d = Math.hypot(angleDiff(a.yaw, this.yaw), a.pitch - this.pitch);
+      if (d < bd) { bd = d; best = e; }
     }
     if (!best) {
       if (cur?.alive) return;
@@ -141,9 +143,11 @@ export class Bot {
     this.weapon.update(dt, now, this.body);
 
     // ---- perception & reaction
-    const hostile = this.role !== 'strafe' && tgt.alive && !g.frozen;
-    if (hostile) per.record(now, tgt);
+    const hostile = !this.passive && this.role !== 'strafe' && tgt.alive && !g.frozen; // passive: aim-test targets
     const sees = hostile && per.canSee(tgt);
+    if (hostile) per.record(now, tgt, sees);
+    // movement prediction for the overlay (Aim calibration draws it); the aim itself uses it through perceived()
+    this.prediction = this.predictOn && hostile ? per.predict(now, P) : null;
     if (sees) {
       if (this.seenAt === null) {
         this.seenAt = now;
@@ -179,12 +183,10 @@ export class Bot {
       const b = this.behavior.tick(this, now, dt);
       m = b.move;
       if (b.aim && !sees) this.preaimPoint.copy(b.aim);
-    } else if (this.brain) m = this.brainMove(now);
-    else m = moveIntent(this, now, sees);
-    this.lastMove = m; // (ai/imitate.js reads the scripted bots' choices)
-    if (this.role === 'nav' || this.brain) this.body.duckTick(!!m.crouch, dt);
-    // the walk key (linear moving-inaccuracy curve) for every bot, like the player: explicit for the AI, otherwise
-    // any move at or below the CS2 walk speed (0.52 × weapon max speed)
+    } else m = moveIntent(this, now, sees);
+    if (this.role === 'nav') this.body.duckTick(!!m.crouch, dt);
+    // the walk key (linear moving-inaccuracy curve) for every bot, like the player: explicit when the move says so,
+    // otherwise any move at or below the CS2 walk speed (0.52 × weapon max speed)
     this.body.walking = m.walk !== undefined ? !!m.walk : (m.speed > 0 && m.speed <= this.weapon.def.maxSpeed * MOVE.walkScale + 0.01);
     this.body.simulate(m.wx, m.wz, m.speed, !!m.jump, dt);
     if (this.body.justLanded) this.weapon.onLand();
@@ -197,10 +199,7 @@ export class Bot {
     const recoil = this.spray.estimate(this.weapon.recoilIdx, P, dt);
     let ty, tp, tol = 0;
     let pt = null;
-    if (reacted) {
-      if (this.brain) pt = this.brainAimPoint(now);
-      else { this.aimPart = chooseAimPart(this.aimPart, this.intent, per.complexity, P); pt = per.perceived(this.aimPart, now, P); }
-    }
+    if (reacted) { this.aimPart = chooseAimPart(this.aimPart, this.intent, per.complexity, P); pt = per.perceived(this.aimPart, now, P); }
     // where the bot WANTS to aim: the enemy's head / chest as it perceives it (delayed), or its pre-aim spot. The motor
     // (aim.js) gets the crosshair there, with its own error; bullet = view + recoil, so it pulls against the recoil
     // it expects (yaw: recoil is "to the right", view yaw grows to the left)
@@ -208,7 +207,7 @@ export class Bot {
       const a = anglesTo(eye, pt);
       ty = a.yaw; tp = a.pitch;
       const dist = pt.distanceTo(eye);
-      tol = Math.atan((this.brain ? 6 : this.aimPart === 'head' ? 4.3 : 9) * 1.6 / dist) * 180 / Math.PI + 0.25;
+      tol = Math.atan((this.aimPart === 'head' ? 4.3 : 9) * 1.6 / dist) * 180 / Math.PI + 0.25;
     } else {
       const a = anglesTo(eye, this.preaimPoint);
       ty = a.yaw + this.preaimOff.y;
@@ -223,25 +222,14 @@ export class Bot {
     // where it believes the crosshair should be (it doesn't know its motor error)
     ty += this.aim.oy + recoil.y; tp += this.aim.op - recoil.p;
 
-    // ---- fire: when the crosshair sits where the bot believes it should be (never for a bot that can't shoot:
-    // the survivor in hunter-vs-survivor training)
-    if (pt && !this.noShoot) {
+    // ---- fire: when the crosshair sits where the bot believes it should be
+    if (pt) {
       // once a burst has started the bot holds the trigger (like a player) unless it's clearly off: wider window
       const spraying = this.burstLeft > 0 && this.weapon.recoilIdx > 0.5;
       const win = spraying ? tol * 3 + 1.5 : tol;
       const onTarget = Math.abs(angleDiff(ty, this.yaw)) < win && Math.abs(tp - this.pitch) < win;
       const steady = !P.counterStrafe || this.weapon.isAccurate(this.body) || this.weapon.recoilIdx > 0.5;
-      if (this.brain) { // the AI pulls the trigger itself; the hand still only fires once the crosshair is on
-        // mid-spray (shot in the last 0.2 s) it keeps the trigger down unless clearly off, like the scripted bots
-        const sprayingAi = this.weapon.recoilIdx > 0.5 && now - (this.lastShotAt ?? -1) < 0.2;
-        const w = sprayingAi ? tol * 3 + 1.5 : tol;
-        const onAi = Math.abs(angleDiff(ty, this.yaw)) < w && Math.abs(tp - this.pitch) < w;
-        if (this.brain.act.shoot && onAi && this.weapon.canFire(now)) {
-          if (this.weapon.recoilIdx < 0.5) this.spray.newSpray(P);
-          g.botFire(this, now);
-          if (this.weapon.ammo <= 0) this.weapon.startReload(now);
-        }
-      } else if ((this.trigger = steady && now >= this.burstPauseUntil) && onTarget && this.weapon.canFire(now)) {
+      if ((this.trigger = steady && now >= this.burstPauseUntil) && onTarget && this.weapon.canFire(now)) {
         if (this.burstLeft <= 0) this.burstLeft = P.burstMin + Math.floor(Math.random() * (P.burstMax - P.burstMin + 1));
         if (this.weapon.recoilIdx < 0.5) this.spray.newSpray(P);
         g.botFire(this, now);
@@ -249,38 +237,6 @@ export class Bot {
         if (this.weapon.ammo <= 0) this.weapon.startReload(now);
       }
     }
-  }
-
-  // the AI's chosen aim point (ai/brain.js aimX / aimY) on the enemy as it perceives it: aimY picks a point along
-  // its body parts (AIM_CHAIN, interpolated between the two around it; above the head up to + 4 units), then
-  // sideways by aimX × AIM_X_UNITS (+ = to the bot's right)
-  brainAimPoint(now) {
-    const per = this.perception, P = this.p, a = this.brain.act, y = a.aimY;
-    let i = 0; while (i < AIM_CHAIN.length - 1 && y > AIM_CHAIN[i + 1][1]) i++;
-    const [ka, ya] = AIM_CHAIN[i], pa = per.perceived(ka, now, P);
-    if (!pa) return null;
-    if (i === AIM_CHAIN.length - 1) pa.y += 4 * (y - ya) / (1 - ya); // above the head centre
-    else { const [kb, yb] = AIM_CHAIN[i + 1], pb = per.perceived(kb, now, P); if (pb) pa.lerp(pb, Math.max(0, (y - ya) / (yb - ya))); }
-    const eye = this.eyePos(), dx = pa.x - eye.x, dz = pa.z - eye.z, l = Math.hypot(dx, dz) || 1, side = a.aimX * AIM_X_UNITS;
-    this.aimPart = y > 0.85 ? 'head' : 'chest'; // for the HUD and stats
-    return pa.set(pa.x - dz / l * side, pa.y, pa.z + dx / l * side);
-  }
-
-  // AI movement (ai/brain.js): its sideways / forward choice relative to the lane, walk, crouch, jump
-  brainMove(now) {
-    const a = this.brain.tick(this, now), b = this.body, f = this.laneDir;
-    if (this.game.frozen) return { wx: 0, wz: 0, speed: 0, walk: false };
-    let wx = 0, wz = 0;
-    if (a.lat === 0 || a.lat === 1) { const s = a.lat === 1 ? 1 : -1; wx += -f.z * s; wz += f.x * s; }
-    if (a.fwd === 0) { wx += f.x; wz += f.z; } else if (a.fwd === 1) { wx -= f.x; wz -= f.z; }
-    if (a.lat === 3 && a.fwd === 2) return { ...counterStrafe(this), crouch: a.crouch, walk: a.walk };
-    const len = Math.hypot(wx, wz);
-    // stance speeds as in CS2 (the player's crouch/walk caps): the crouch modifier (0.34 at full crouch) blends with
-    // the duck amount and ignores the walk key; otherwise walking caps at 0.52 × weapon max speed
-    let speed = this.weapon.def.maxSpeed;
-    if (b.duck > 0.001 || b.duckWant) speed *= 1 + (MOVE.crouchScale - 1) * b.duck;
-    else if (a.walk) speed *= MOVE.walkScale;
-    return { wx: len ? wx / len : 0, wz: len ? wz / len : 0, speed, jump: a.jump && b.onGround, crouch: a.crouch, walk: a.walk };
   }
 
   // capsules at the current simulation state, for hit tests

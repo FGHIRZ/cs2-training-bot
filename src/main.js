@@ -3,8 +3,8 @@ import { DT, MOVE, WEAPONS, BOT_PRESETS, DEFAULT_SETTINGS, YAW_DEG_PER_COUNT, UN
 import { World, Body, dirFromAngles, anglesTo } from './physics.js';
 import { MAPS, buildMap, validateSetups } from './maps.js';
 import { AimCalibration } from './aimcal.js';
-import { Trainer } from './ai/evolve.js';
-import { setupLaneRound, laneSpawn, ROUND_MAX } from './ai/duel.js';
+import { AimTest } from './aimtest/drills.js';
+import { loadProfile, installProfile } from './aimtest/profile.js';
 import { WeaponState, computeDamage, addFlinch } from './weapon.js';
 import { HitboxRig } from './hitboxes.js';
 import { Bot } from './bot/index.js';
@@ -146,6 +146,11 @@ class Game {
     const invited = cleanRoom(new URLSearchParams(location.search).get('room'));
     this.room = invited || newRoom();
     if (invited) this.settings.mode = 'online';
+    installProfile(loadProfile()); // your measured aim: the "You" bot level (before the menu reads the presets)
+    for (const k of ['botPreset', 'specA', 'specB']) if (this.settings[k] === 'you' && !BOT_PRESETS.you) this.settings[k] = 'medium';
+    if (this.settings.specRounds === 'ai') this.settings.specRounds = 'site'; // the trained-AI duel was removed
+    delete this.settings.aiOpp;
+    try { localStorage.removeItem('duelTrainer.ai.v2'); } catch { /* private mode */ }
 
     this.buildViewmodel();
     this.bindInput();
@@ -161,7 +166,7 @@ class Game {
   // ---------------------------------------------------------------- settings
   loadStored() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } }
   saveSettings() { try { localStorage.setItem(STORE, JSON.stringify(this.settings)); } catch { /* private mode */ } }
-  botParams() { return this.settings.botPreset === 'custom' ? this.settings.bot : BOT_PRESETS[this.settings.botPreset]; }
+  botParams() { return this.settings.botPreset === 'custom' ? this.settings.bot : BOT_PRESETS[this.settings.botPreset] || BOT_PRESETS.medium; }
   applySettings() {
     applyCrosshair(this.settings.crosshair);
     this.sound.setVolume(this.settings.volume);
@@ -173,7 +178,7 @@ class Game {
   duelMap() { return MAPS[this.settings.map]?.setups ? this.settings.map : 'yard'; }
   mapFor(mode) {
     if (mode === 'spec' && this.settings.specRounds === 'aim') return 'aimrange';
-    if (mode === 'spec' && this.settings.specRounds === 'ai') return 'lane';
+    if (mode === 'aimtest') return 'aimrange';
     if (mode === 'spec' && this.settings.specRounds === 'site') return MAPS[this.settings.specMap]?.sites ? this.settings.specMap : 'quarry';
     if (mode === 'online') return this.net?.map || (MAPS[this.settings.onlineMap]?.setups?.length ? this.settings.onlineMap : 'yard');
     return mode === 'duel' || mode === 'spec' ? this.duelMap() : 'range';
@@ -450,7 +455,8 @@ class Game {
     this.mode = mode;
     this.clearBots(); this.clearDecals();
     if (this.aimCal) { this.aimCal.dispose(); this.aimCal = null; }
-    this.aiDuel = null;
+    if (this.aimTest) { this.aimTest.dispose(); this.aimTest = null; }
+    this.lockMove = false;
     this.loadMap(this.mapFor(mode));
     const p = this.player;
     p.primary = this.settings.weapon; p.current = p.primary; p.lastWeapon = 'pistol';
@@ -469,7 +475,6 @@ class Game {
       // two bots fight each other on the duel setups; the player is out of the world
       p.alive = false;
       if (this.settings.specRounds === 'aim') return this.startAimCal();
-      if (this.settings.specRounds === 'ai') return this.startAiDuel();
       // team A = blue (CTs in site rounds, M4A4, Blue preset), team B = orange (Ts, AK-47, Orange preset);
       // site rounds put specTeam bots on each side, duel setups one each
       const mk = (team, i) => {
@@ -497,6 +502,8 @@ class Game {
     } else if (mode === 'spray') {
       p.spawn(0, 606, 180);
       this.spray = { cur: null, last: null, lastShot: -10 };
+    } else if (mode === 'aimtest') {
+      this.aimTest = new AimTest(this);
     } else if (mode === 'strafe') {
       p.spawn(0, 0, 180);
       this.strafe = { decelStart: null, prevSpeed: 0, log: [], lastStop: NaN, respawn: [] };
@@ -598,61 +605,6 @@ class Game {
     $('pattern').classList.remove('show');
   }
 
-  // trained AI duel (ai/): the champion (blue) against the scripted bot, itself or an older champion (orange), on the
-  // Lane map. The champion is re-read every round, so it follows the training running in the background.
-  startAiDuel() {
-    this.specTeamSize = 1;
-    this.ai ||= new Trainer();
-    const mk = (team) => {
-      const blue = team === 'A', b = new Bot(this, BOT_PRESETS.easy, blue ? 0x3d7fe0 : 0xd9822b, 'rifle');
-      b.team = team; b.specId = team; b.addSpecOverlays(blue ? 0x5c9dff : 0xffa040);
-      return b;
-    };
-    const A = mk('A'), B = mk('B');
-    A.target = B; B.target = A;
-    this.bots.push(A, B);
-    const stats = {}; for (const b of this.bots) stats[b.specId] = { kills: 0, hsKills: 0, shots: 0, hits: 0, heads: 0, reactions: [] };
-    this.spec = { score: { A: 0, B: 0 }, round: 0, phase: 'idle', stats, lastSetup: null, history: [] };
-    this.aiDuel = { draws: 0 };
-    if (this.specView !== 'free' && !this.specBot(this.specView)) this.specView = 'free';
-    this.threatOf = null;
-    this.fc.pos.set(700, 420, 0); const a = anglesTo(this.fc.pos, new THREE.Vector3(0, 0, 0));
-    this.fc.yaw = a.yaw; this.fc.pitch = a.pitch;
-    this.startAiRound();
-  }
-
-  startAiRound() {
-    const sp = this.spec, [A, B] = this.bots, T = this.ai, opp = this.settings.aiOpp;
-    const champ = Float32Array.from(T.champion); // a copy: training keeps changing the live one
-    const hof = opp === 'hof' && T.hof.length;
-    const other = opp === 'self' ? champ : hof ? T.hof[0] : { stand: 'stand', strafe: 'strafe', adad: 'adad' }[opp] || 'yard';
-    const spawn = laneSpawn();
-    const hunt = T.algo === 'hunt' && T.hunter && T.survivor; // hunter vs survivor training: watch its two champions
-    if (hunt) {
-      setupLaneRound(A, B, Float32Array.from(T.hunter), Float32Array.from(T.survivor), spawn, this.now, { bNoShoot: true });
-      A.specName = `Hunter (gen ${T.gen})`; B.specName = `Survivor (gen ${T.gen}, can't shoot)`;
-    } else setupLaneRound(A, B, champ, other, spawn, this.now);
-    if (!hunt) A.specName = T.trained ? `Champion (gen ${T.gen})` : 'Untrained AI';
-    if (!hunt) B.specName = opp === 'self' ? 'Champion copy' : hof ? 'Oldest champion' : { stand: 'Scripted (stands)', strafe: 'Scripted (strafes)', adad: 'ADAD bot' }[opp] || 'Scripted bot';
-    sp.round++; sp.phase = 'freeze'; this.frozen = true;
-    this.round = { type: 'ai', hunt, liveAt: this.now + 1, firstShot: {}, dist: spawn.d / UNITS_PER_M };
-    this.setCenter(`Round ${sp.round}`, `${A.specName} vs ${B.specName}\n${this.round.dist.toFixed(0)} m apart`);
-  }
-
-  aiTick() {
-    const sp = this.spec, r = this.round, [A, B] = this.bots;
-    if (sp.phase === 'freeze' && this.now >= r.liveAt) {
-      sp.phase = 'live'; this.frozen = false; this.setCenter('', '');
-      for (const b of this.bots) b.brain?.reset(this.now);
-    } else if (sp.phase === 'live' && (!A.alive || !B.alive || this.now - r.liveAt > ROUND_MAX)) {
-      // hunter vs survivor: the survivor wins by lasting the round
-      const w = A.alive && !B.alive ? A : B.alive && !A.alive ? B : r.hunt ? B : null;
-      sp.phase = 'end'; sp.nextAt = this.now + 1.6; this.frozen = true;
-      if (w) sp.score[w.specId]++; else this.aiDuel.draws++;
-      this.setCenter(w ? `${w.specName} wins` : 'Draw', r.hunt && !B.alive ? `killed in ${(this.now - r.liveAt).toFixed(1)} s` : '', w ? (w === A ? '#7fb2ff' : '#ffb26b') : '#fff');
-    } else if (sp.phase === 'end' && this.now >= sp.nextAt) this.startAiRound();
-  }
-
   specBot(id) { return this.bots.find(b => b.specId === id); }
 
   // Same setups as duel: one bot holds the player's spot, the other walks the bot path and peeks.
@@ -704,7 +656,6 @@ class Game {
 
   specTick() {
     if (this.aimCal) return this.aimCal.tick();
-    if (this.aiDuel) return this.aiTick();
     if (this.round?.type === 'site') return this.siteTick();
     const sp = this.spec, r = this.round, [A, B] = this.bots;
     if (sp.phase === 'freeze' && this.now >= r.liveAt) {
@@ -913,7 +864,6 @@ class Game {
   botHitsBot(shooter, hit, now) {
     const v = hit.bot, head = hit.group === 'head', st = this.spec.stats[shooter.specId];
     const dmg = computeDamage(shooter.weapon.def, hit.group, hit.t, v.armor > 0, v.helmet);
-    shooter.dealt = (shooter.dealt || 0) + Math.min(dmg, Math.max(0, v.health)); // seen by AI brains
     addFlinch(v, shooter.weapon.def, hit.group, hit.t, v.armor > 0, v.helmet); // aim punch when tagged, as for the player
     v.damage(dmg);
     v.body.tag(hit.group);
@@ -947,7 +897,7 @@ class Game {
     if (p.alive) {
       b.duckTick(k.has('KeyC') || k.has('ControlLeft'), DT);
       let fm = 0, sm = 0;
-      if (!this.frozen) {
+      if (!this.frozen && !this.lockMove) {
         if (k.has('KeyW')) fm += 1;
         if (k.has('KeyS')) fm -= 1;
         if (k.has('KeyD')) sm += 1;
@@ -964,7 +914,7 @@ class Game {
       // the walk key (0.52) is ignored while ducking, so crouch-walking is 0.34 × weapon speed, never compounded.
       if (b.duck > 0.001 || b.duckWant) speed *= 1 + (MOVE.crouchScale - 1) * b.duck;
       else if (b.walking) speed *= MOVE.walkScale;
-      const jump = !this.frozen && now - this.jumpQueuedAt < 0.12;
+      const jump = !this.frozen && !this.lockMove && now - this.jumpQueuedAt < 0.12;
       if (jump && b.onGround) this.jumpQueuedAt = -1;
       b.simulate(wx, wz, speed, jump, DT);
       if (b.justLanded) p.weapon.onLand();
@@ -997,6 +947,7 @@ class Game {
     if (this.mode === 'duel') this.duelTick();
     else if (this.mode === 'spray') this.sprayTick();
     else if (this.mode === 'strafe') this.strafeTick();
+    else if (this.mode === 'aimtest') this.aimTest?.tick();
     else if (this.mode === 'spec') this.specTick();
     else if (this.mode === 'online') this.net?.tick();
   }
@@ -1237,12 +1188,19 @@ class Game {
   playerShoot(now) {
     const p = this.player, w = p.weapon, b = p.body;
     const accurate = w.isAccurate(b), speed = b.speed2d;
+    const pre = { p: w.punch.p, y: w.punch.y }; // recoil before this bullet (aim test: aim point without spread)
     const res = w.fire(now, b);
     this.sound.shot(null, w.def.id);
     this.kick = 1; this.flashT = 0.04;
     const origin = p.eyePos();
     const dir = dirFromAngles(p.yaw - res.dy, p.pitch + p.aimPunch + res.dp);
     const hit = this.trace(origin, dir, { bots: true });
+    if (this.aimTest) { // aim test: targets don't take damage, the test decides what a hit does
+      if (hit.bot) { this.hitmarker(hit.group === 'head'); this.sound.hit(hit.group === 'head', true, true); }
+      else if (hit.world) this.addDecal(hit.point, hit.world, -1);
+      this.aimTest.onShot(now, pre, hit);
+      return;
+    }
 
     if (hit.bot) {
       const bot = hit.bot;
@@ -1570,20 +1528,6 @@ class Game {
       score = 'Aim calibration';
       timer = `${this.settings.specA[0].toUpperCase() + this.settings.specA.slice(1)} shooter (AK-47)${this.slow ? ' · slow motion 0.25×' : ''}`;
       drill = this.aimCal.hud();
-    } else if (this.mode === 'spec' && this.aiDuel) {
-      const sp = this.spec, [A, B] = this.bots, T = this.ai, r = this.round;
-      score = `<span style="color:#7fb2ff">${sp.score.A}</span> : <span style="color:#ffb26b">${sp.score.B}</span>`;
-      timer = `AI duel · ${r ? r.dist.toFixed(0) + ' m' : ''}${this.slow ? ' · slow motion 0.25×' : ''}`;
-      const last = T.history[T.history.length - 1];
-      const row = (b) => { const st = sp.stats[b.specId], col = b.team === 'A' ? '#7fb2ff' : '#ffb26b';
-        return `<tr><td style="color:${col}">${b.specName}</td><td>${b.alive ? Math.max(0, Math.ceil(b.health)) : '✗'}</td><td>${pct(st.hits, st.shots)}</td><td>${pct(st.hsKills, st.kills)}</td></tr>`; };
-      const doing = (b) => `<div><span class="k">${b.specName}:</span> ${b.brain ? b.brain.describe() : 'scripted fight logic'}</div>`;
-      drill = `<h4>AI duel</h4>
-        <div><span class="k">Training:</span> ${T.running ? '<b>running</b>' : 'paused'} · generation ${T.gen}${last ? ` · champion beats the scripted bot ${Math.round(last.yard * 100)}%` : ''}</div>
-        <div><span class="k">Draws:</span> ${this.aiDuel.draws}</div>
-        <table class="spec"><tr class="k"><td></td><td>HP</td><td>Acc</td><td>HS kills</td></tr>${row(A)}${row(B)}</table>
-        <div style="margin-top:4px">${doing(A)}${doing(B)}</div>
-        <div class="k" style="margin-top:6px">1 / 2 bot POV · 3 free cam · T slow motion · Esc menu (training panel)</div>`;
     } else if (this.mode === 'spec') {
       const sp = this.spec, P = this.settings, bots = this.bots;
       const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -1620,6 +1564,10 @@ class Game {
         <div class="k">X x-ray: <b>${this.xray ? 'on' : 'off'}</b> · L aim lines: <b>${this.losLines ? 'on' : 'off'}</b> (solid = sees an enemy) · N nav grid: <b>${this.showNav ? 'on' : 'off'}</b></div>
         ${site ? `<div class="k">K threat map: <b>${tb ? `<span style="color:${col(tb)}">${tb.specName}</span>'s belief` : 'off'}</b> (where it thinks the enemy is; K for the next bot)</div>` : ''}
         <div class="k">H heat map: <b>${!this.meta ? `computing sight lines ${Math.round(this.metaProgress * 100)}%` : this.heatLayer < 0 ? 'off' : LAYERS[this.heatLayer].name}</b>${this.meta && this.heatLayer >= 0 ? ` <span class="k">(${LAYERS[this.heatLayer].help})</span>` : ''}</div>` : ''}`;
+    } else if (this.mode === 'aimtest' && this.aimTest) {
+      score = 'Aim test';
+      timer = 'Measuring your aim';
+      drill = this.aimTest.hud();
     } else if (this.mode === 'strafe') {
       score = 'Counter-strafe';
       const st = this.stats.strafe, s = this.strafe;
@@ -1776,6 +1724,7 @@ class Game {
       switch (e.code) {
         case 'Space': this.jumpQueuedAt = this.now; break;
         case 'KeyR':
+          if (this.mode === 'aimtest') break; // the aim test keeps your magazine full
           if (this.mode === 'spray') this.clearDecals();
           p.weapon.startReload(this.now);
           break;

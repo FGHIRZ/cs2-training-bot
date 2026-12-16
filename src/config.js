@@ -166,7 +166,8 @@ export const HITGROUP_MULT = { head: 1, neck: 1, chest: 1, arm: 1, stomach: 1.25
 //   reaction        reactionMs, reactionJitterMs
 //   head or body    headPreference (chance to go for the head), complexityTolerance (how unpredictable the target can
 //                   move before dropping to the body)
-//   aim (aim.js)    delay: trackDelayMs (how old the information it aims at is), anticipation (0..1 lead)
+//   aim (aim.js)    delay: trackDelayMs (how old the information it aims at is), anticipation (0..1: how much it
+//                   aims at its movement prediction instead of where it saw the target; bot/perception.js)
 //                   speed: aimFreq (Hz, far: fast flicks), aimFreqNear (Hz, within aimNearDeg: slow precise settle),
 //                   aimDamping (<1 overshoots)
 //                   error: aimErrorPct (a movement ends off by this share of its size), errorTau (time to correct
@@ -210,33 +211,6 @@ export const BOT_PRESETS = {
   },
 };
 
-// Raw skill of the trained AIs (ai/): reaction, perception delay, aim motor and spray control. Values from the aim
-// calibration tuned on 2026-12-09 (Easy as the base). The AI never changes these; it only decides how to move, which
-// body part to aim at and when to pull the trigger.
-export const AI_AIM = {
-  ...BOT_PRESETS.easy,
-  reactionMs: 190, reactionJitterMs: 20, headPreference: 1, complexityTolerance: 1,
-  trackDelayMs: 70, anticipation: 0, aimFreq: 2.2, aimFreqNear: 2.2, aimNearDeg: 6.5, aimDamping: 0.5,
-  aimErrorPct: 0.13, errorTau: 0.35, aimNoiseDeg: 0.8, preaimErrorDeg: 9,
-  sprayShape: 0.7, sprayScaleErr: 0.21, sprayNoiseDeg: 0.1, sprayLag: 1.5, burstMin: 3, burstMax: 7,
-};
-// The scripted yardstick opponent: the same raw skill, with Hard's hand-made fight decisions (strafes 80% of
-// fights, counter-strafes before shooting, short bursts).
-export const AI_YARDSTICK = {
-  ...AI_AIM,
-  combatStrafe: 0.8, strafeMinMs: 160, strafeMaxMs: 450, strafeRange: 120, counterStrafe: true, burstMin: 1, burstMax: 4,
-};
-
-// Scripted training opponents (same raw skill, different hand-made styles), so the AI doesn't only learn to beat one:
-//   yard    the yardstick above   stand   never strafes, counter-strafes and taps   strafe  always strafes, wide
-//   adad    the simple one: strafe right, stop, one shot, strafe left, stop, one shot... (fixed legs, see fightMove)
-export const AI_SCRIPTED = {
-  yard: AI_YARDSTICK,
-  stand: { ...AI_AIM, combatStrafe: 0, counterStrafe: true, burstMin: 1, burstMax: 3 },
-  strafe: { ...AI_YARDSTICK, combatStrafe: 1, strafeMinMs: 120, strafeMaxMs: 320, strafeRange: 220 },
-  adad: { ...AI_AIM, combatStrafe: 1, counterStrafe: true, adad: true, adadLegMs: 300, adadWaitMs: 500, burstMin: 1, burstMax: 1 },
-};
-
 export const DEFAULT_SETTINGS = {
   sens: 1.5,
   volume: 0.5,
@@ -248,10 +222,9 @@ export const DEFAULT_SETTINGS = {
   setup: 'random',
   botRole: 'mix',
   botPreset: 'medium',
-  specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'aim' (aim calibration), 'ai' (trained AI duel)
+  specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'aim' (aim calibration)
   specSite: 'random', // site rounds: 'A' | 'B' | 'random'
   specTeam: 3, // site rounds: bots per side (1-5)
-  aiOpp: 'script', // AI duel spectate: the champion plays 'script' (scripted bot), 'self' or 'hof' (an older champion)
   specMap: 'basin', // site rounds: a map with sites (quarry: A and B, basin: one open site)
   specA: 'hard', // spectate mode: blue bot (M4A4) and orange bot (AK-47) skill presets ('custom' = specCustomA/B)
   specB: 'hard',

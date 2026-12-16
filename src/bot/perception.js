@@ -1,14 +1,23 @@
 import * as THREE from '../three.js';
-import { dirFromAngles } from '../physics.js';
+import { anglesTo, angleDiff } from '../physics.js';
+import { MOVE } from '../config.js';
+import { motorLag } from './aim.js';
 
-const FOV_DEG = 75;          // half-angle in which the bot notices an enemy
+// What the bot can see: the same view as a player's screen in CS2 at 16:9 (90° wide at 4:3, so 106° wide and 74°
+// tall). Half-angles, measured from where it is looking (its yaw AND pitch).
+const VIEW_H = 53.13, VIEW_V = 36.87;
+// debug (console): AIM_DEBUG.legacy = true aims with the old straight-line anticipation instead of the prediction
+export const AIM_DEBUG = { legacy: false };
+const PREDICT_DT = 1 / 64;
+const ACC_WINDOW = 0.1;      // s of seen velocity used to estimate acceleration
+const ACC_TAU = 0.15;        // s: the predicted acceleration fades out (a stop finishes, a reversal half happens)
 const MEMORY = 1.5;          // seconds of target history kept
 const WINDOW = 1.2;          // seconds looked at when judging how unpredictable the target moves
 const REVERSAL_SPEED = 40;   // lateral speed (u/s) that counts as moving one way or the other
 const COMPLEXITY_TAU = 0.15; // seconds; smooths the complexity score so it doesn't flicker
 
 // What the bot knows about its target:
-//  - whether it can see it (view cone + line of sight to the head or chest),
+//  - whether it can see it: inside its view (the same as a player's screen) + line of sight to the head or chest,
 //  - a short history of where the target's head and chest were, so aim can work from *delayed* information
 //    (human visual/motor latency) and extrapolate it (anticipation),
 //  - a 0..1 "movement complexity" score: how hard the target is to predict right now.
@@ -27,25 +36,26 @@ export class Perception {
     this.raw = 0;
   }
 
+  // in view (on its screen) and not behind a wall
+  inView(pt) {
+    const bot = this.bot, a = anglesTo(bot.eyePos(), pt);
+    return Math.abs(angleDiff(a.yaw, bot.yaw)) <= VIEW_H && Math.abs(a.pitch - bot.pitch) <= VIEW_V;
+  }
   canSee(target) {
     const bot = this.bot, eye = bot.eyePos();
-    const fwd = dirFromAngles(bot.yaw, 0);
-    for (const pt of [target.headPos(), target.chestPos()]) {
-      const to = pt.clone().sub(eye);
-      const flat = new THREE.Vector3(to.x, 0, to.z).normalize();
-      if (flat.dot(fwd) < Math.cos(FOV_DEG * Math.PI / 180)) continue;
-      if (bot.game.world.los(eye, pt)) return true;
-    }
+    for (const pt of [target.headPos(), target.chestPos()])
+      if (this.inView(pt) && bot.game.world.los(eye, pt)) return true;
     return false;
   }
 
-  // one sample per tick while the target is alive
-  record(now, target) {
+  // one sample per tick while the target is alive (seen: whether the bot could see it then; only seen samples
+  // feed the movement prediction)
+  record(now, target, seen = true) {
     const b = target.body, caps = target.hitRig().caps;
     const mid = (...ix) => { const v = new THREE.Vector3(); for (const i of ix) v.add(caps[i].a).add(caps[i].b); return v.multiplyScalar(0.5 / ix.length); };
     this.hist.push({
-      t: now, head: mid(0), chest: mid(5),
-      // key body points (what a player reads from the model; the AI brain sees them on its screen): KEY_POINTS order
+      t: now, seen, head: mid(0), chest: mid(5),
+      // key body points (what a player reads from the model): KEY_POINTS order
       feet: mid(11, 12), shins: mid(9, 10), pelvis: mid(2), stomach: mid(3), shoulderL: mid(15), shoulderR: mid(17),
       pos: b.pos.clone(), vel: b.vel.clone(), onGround: b.onGround, crouched: b.crouched,
       eye: target.eyePos(), yaw: target.yaw, pitch: target.pitch, // where it looks (read from its model and gun)
@@ -76,15 +86,58 @@ export class Perception {
     return H[0];
   }
 
-  // Where the bot believes `part` is: what it saw trackDelayMs ago, pushed forward along the velocity it saw then by
-  // anticipation × delay (0 = pure lag behind a moving target, 1 = perfectly leads out its own latency).
+  // Where the bot wants to aim at `part`: what it saw trackDelayMs ago, moved toward its movement prediction
+  // (predict below) for the moment its hand will get there: now + the motor's own lag (aim.js motorLag), so it
+  // makes up for both its eyes' delay and its hand trailing behind. anticipation (0..1) = how much it trusts that
+  // prediction: 0 aims where it saw the target (lags behind a mover), 1 aims fully at the prediction.
   perceived(part, now, P) {
-    const d = P.trackDelayMs / 1000, t = now - d;
-    const p = this.sample(part, t);
+    const p = this.sample(part, now - P.trackDelayMs / 1000);
     if (!p) return null;
-    const q = this.sample(part, t - 0.05);
-    if (q && P.anticipation > 0) p.addScaledVector(p.clone().sub(q), (d * P.anticipation) / 0.05);
-    return p;
+    const k = Math.min(1, P.anticipation ?? 0);
+    if (k <= 0) return p;
+    if (AIM_DEBUG.legacy) { // the old model, for comparisons: straight-line push along the velocity seen, by k × delay
+      const q = this.sample(part, now - P.trackDelayMs / 1000 - 0.05);
+      return q ? p.addScaledVector(p.clone().sub(q), (P.trackDelayMs / 1000 * k) / 0.05) : p;
+    }
+    const pr = this.predict(now, P, [motorLag(P)], part);
+    return pr ? p.lerp(pr[0], k) : p;
+  }
+
+  // Movement prediction (used for aim by perceived above; drawn in Aim calibration). From the last time it SAW the target, as
+  // old as its tracking delay, it plays the target's movement forward: the velocity it saw, plus the acceleration
+  // it saw over the ACC_WINDOW before (fading out over ACC_TAU, so a stop it saw starting finishes, and a reversal
+  // half happens), never faster than running speed, with gravity while in the air. Returns the predicted position
+  // of `part` at now + each of `aheads` (seconds): aheads[0] = 0 is where it thinks it is right now.
+  predict(now, P, aheads = [0, 0.1, 0.2, 0.3], part = 'head') {
+    const H = this.hist, d = P.trackDelayMs / 1000;
+    let i = H.length - 1;
+    while (i >= 0 && (H[i].t > now - d || !H[i].seen)) i--;
+    if (i < 1) return null;
+    const s = H[i];
+    let j = i; while (j > 0 && H[j - 1].seen && H[j - 1].t >= s.t - ACC_WINDOW) j--;
+    const s0 = H[j], span = s.t - s0.t;
+    const acc = span > 0.03 ? s.vel.clone().sub(s0.vel).divideScalar(span) : new THREE.Vector3();
+    acc.y = 0;
+    const pos = s.pos.clone(), vel = s.vel.clone(), off = s[part].clone().sub(s.pos);
+    const world = this.bot.game.world, maxSp = 260;
+    let air = !s.onGround, t = s.t;
+    const out = [];
+    for (const ah of aheads) {
+      const until = now + ah;
+      while (t < until - 1e-6) {
+        const h = Math.min(PREDICT_DT, until - t);
+        vel.x += acc.x * h; vel.z += acc.z * h;
+        acc.multiplyScalar(Math.exp(-h / ACC_TAU));
+        const sp = Math.hypot(vel.x, vel.z);
+        if (sp > maxSp) { vel.x *= maxSp / sp; vel.z *= maxSp / sp; }
+        if (air) vel.y -= MOVE.gravity * h;
+        pos.addScaledVector(vel, h);
+        if (air) { const gy = world.groundHeight(pos.x, pos.z, pos.y + 40); if (pos.y <= gy) { pos.y = gy; vel.y = 0; air = false; } }
+        t += h;
+      }
+      out.push(pos.clone().add(off));
+    }
+    return out;
   }
 
   // Movement complexity over the last WINDOW seconds, seen from the bot (only sideways motion matters to aim):

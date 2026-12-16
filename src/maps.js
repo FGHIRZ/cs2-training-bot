@@ -121,25 +121,7 @@ const aimrange = {
   },
 };
 
-// Lane: a straight open corridor for AI duels (ai/). Two bots spawn facing each other on the centre line, 5 to 40 m
-// apart (aiDuel.spawn), and fight; nothing to hide behind, 25 m wide so there's room to strafe.
-const lane = {
-  id: 'lane',
-  name: 'Lane',
-  sun: [600, 1500, -400],
-  boxes: [
-    [-500, -64, -1100, 500, 0, 1100, F],
-    [-532, 0, -1132, -500, 256, 1132, W],
-    [500, 0, -1132, 532, 256, 1132, W],
-    [-532, 0, -1132, 532, 256, -1100, W],
-    [-532, 0, 1100, 532, 256, 1132, W],
-    // distance marks every 5 m from the centre (visual only)
-    ...[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(i => [-500, 0, i * 197 - 2, 500, 0.6, i * 197 + 2, 'mark']),
-  ],
-  setups: [],
-};
-
-export const MAPS = { yard, quarry, basin, range, aimrange, lane };
+export const MAPS = { yard, quarry, basin, range, aimrange };
 export const DUEL_MAPS = ['yard', 'quarry', 'basin'];
 
 const COLORS = {

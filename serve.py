@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 # only the game is served (this server may be reachable from the internet): no directory listings, no other files
-PUBLIC = re.compile(r"^/(index\.html|style\.css|(src|trained)/[\w\-./]+\.(js|json|png|jpg|jpeg|webp|bin|wav|mp3))?$")
+PUBLIC = re.compile(r"^/(index\.html|style\.css|src/[\w\-./]+\.(js|json|png|jpg|jpeg|webp|bin|wav|mp3))?$")
 MAX_PLAYERS, MAX_ROOMS, MAX_MSG = 8, 100, 4096
 public_url = None  # set by --online
 

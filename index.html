@@ -50,7 +50,7 @@
         <button type="button" class="tab-btn on" data-tab="play">Play</button>
         <button type="button" class="tab-btn" data-tab="settings">Settings</button>
         <button type="button" class="tab-btn" data-tab="stats">Stats</button>
-        <button type="button" class="tab-btn" data-tab="labs">AI labs</button>
+        <button type="button" class="tab-btn" data-tab="labs">Meta lab</button>
         <button type="button" class="tab-btn" data-tab="help">Controls</button>
       </nav>
     </header>
@@ -63,6 +63,7 @@
         <label class="mode"><input type="radio" name="mode" value="strafe" /><b>Counter-strafe</b><span>stop, then shoot</span></label>
         <label class="mode"><input type="radio" name="mode" value="online" /><b>Online</b><span>play your friends</span></label>
         <label class="mode"><input type="radio" name="mode" value="spec" /><b>Spectate</b><span>watch bots fight</span></label>
+        <label class="mode"><input type="radio" name="mode" value="aimtest" /><b>Aim test</b><span>make a bot that aims like you</span></label>
       </div>
 
       <section id="mode-box">
@@ -71,9 +72,11 @@
         <p class="note desc" data-when="spray">Spray at a wall and read your pattern. <kbd>R</kbd> clears the wall.</p>
         <p class="note desc" data-when="strafe">Strafing dummies. Every shot is graded: were you stopped when you fired?</p>
         <p class="note desc" data-when="online">Send your friends the link. 2 to 8 players, last one alive wins the round.</p>
+        <p class="note desc" data-when="aimtest">About 3 minutes: flicks, tracking a strafer, and 3 sprays. Movement is locked.
+          Your crosshair is recorded, then a bot is tuned until it aims like you: it becomes the bot level <b>You (measured)</b>.</p>
         <p class="note desc" data-when="spec">Watch bots play. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> switch cameras, <kbd>B</kbd> tunes the bots live.</p>
 
-        <div class="row" data-when="duel spray strafe online"><label>Weapon</label><select id="weapon"><option value="rifle">AK-47</option><option value="rifle2">M4A4</option></select></div>
+        <div class="row" data-when="duel spray strafe online aimtest"><label>Weapon</label><select id="weapon"><option value="rifle">AK-47</option><option value="rifle2">M4A4</option></select></div>
 
         <div class="row" data-when="duel spec-duel"><label>Map</label><select id="map"></select></div>
         <div class="row" data-when="duel spec-duel"><label>Spot</label><select id="setup"></select></div>
@@ -89,14 +92,23 @@
           </select></div>
         <details class="more" data-when="duel"><summary>Fine-tune the bot</summary><div id="bot-sliders"></div></details>
 
-        <div class="row" data-when="spec"><label>Watch</label><select id="specRounds"><option value="site">Bomb plant (site rounds)</option><option value="duel">Duel setups</option><option value="aim">Aim calibration (1 bot, targets)</option><option value="ai">Trained AI duel</option></select></div>
+        <div class="row" data-when="spec"><label>Watch</label><select id="specRounds"><option value="site">Bomb plant (site rounds)</option><option value="duel">Duel setups</option><option value="aim">Aim calibration (1 bot, targets)</option></select></div>
         <div class="row" data-when="spec-site"><label>Map</label><select id="specMap"><option value="basin">Basin (one open site)</option><option value="quarry">Quarry (A and B)</option></select></div>
         <div class="row" data-when="spec-site"><label>Bots per side</label><select id="specTeam"><option value="1">1 v 1</option><option value="2">2 v 2</option><option value="3">3 v 3</option><option value="4">4 v 4</option><option value="5">5 v 5</option></select></div>
         <div class="row" data-when="spec-site-2"><label>Site</label><select id="specSite"><option value="random">Random</option><option value="A">A</option><option value="B">B</option></select></div>
-        <div class="row" data-when="spec-ai"><label>Champion plays</label><select id="aiOpp"><option value="script">the scripted bot</option><option value="stand">the scripted bot that stands</option><option value="strafe">the scripted bot that strafes wide</option><option value="adad">the simple ADAD bot</option><option value="self">itself</option><option value="hof">an older champion</option></select></div>
         <div class="row" data-when="spec-site spec-duel spec-aim"><label id="specA-label">Blue bot (M4A4)</label><select id="specA"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
         <div class="row" data-when="spec-site spec-duel"><label id="specB-label">Orange bot (AK-47)</label><select id="specB"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
-        <p class="note" data-when="spec-ai">Train the AI in the <a href="#" class="go-tab" data-tab="labs">AI labs</a> tab.</p>
+
+        <div data-when="aimtest">
+          <div id="aim-profile"></div>
+          <details class="more"><summary>Share or delete</summary>
+            <div class="actions">
+              <button id="ap-export" type="button">Export JSON</button>
+              <button id="ap-import" type="button">Import JSON</button><input id="ap-file" type="file" accept=".json,application/json" hidden />
+              <button id="ap-delete" type="button">Delete my profile</button>
+            </div>
+          </details>
+        </div>
 
         <div data-when="online">
           <div class="row"><label>Your name</label><input id="on-name" type="text" maxlength="16" placeholder="Player" autocomplete="off" /></div>
@@ -150,34 +162,10 @@
       <div class="actions"><button id="reset-stats">Reset stats</button></div>
     </div>
 
-    <!-- ============ AI LABS ============ -->
+    <!-- ============ META LAB ============ -->
     <div class="tab hidden" id="tab-labs">
-      <p class="note">Background training for the bots. Results are saved in this browser. To watch them, pick
-        <b>Spectate</b> in Play (<i>Trained AI duel</i> or <i>Bomb plant</i>).</p>
-      <section id="ailab">
-        <h2>AI duel training</h2>
-        <div class="lab-row">
-          <button id="ai-run" class="primary">Start training</button>
-          <span id="ai-status" class="note"></span>
-        </div>
-        <canvas id="ai-chart" width="720" height="170"></canvas>
-        <details class="more"><summary>Options and how it works</summary>
-          <p class="note">Two bots face each other on a straight lane, 5 to 40 m apart. Their aim is fixed; a small neural
-            network decides everything else 32 times a second: strafe, stop, walk, crouch, jump, head or chest, shoot. Each
-            generation, slightly changed copies of the champion play the same rounds, and the champion moves toward the
-            changes that did best. The chart shows its win rate against the scripted bot.</p>
-          <div class="lab-row">
-            <label>Method <select id="ai-method"></select></label>
-            <label>Train against <select id="ai-against"></select></label>
-          </div>
-          <div class="lab-row">
-            <button id="ai-export">Export JSON</button>
-            <button id="ai-import">Import JSON</button><input id="ai-file" type="file" accept=".json,application/json" hidden />
-            <button id="ai-reset">Start over</button>
-          </div>
-        </details>
-      </section>
-
+      <p class="note">The bots learn which spots and attack plans win, from site rounds run in the background. Saved in
+        this browser. Watch them in <b>Play → Spectate → Bomb plant</b>.</p>
       <section id="lab">
         <h2>Meta lab <small>(where to hold, how to attack)</small></h2>
         <div class="lab-row">
