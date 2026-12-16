@@ -176,6 +176,7 @@ export class Online {
     p.primary = p.current = g.settings.weapon; p.lastWeapon = 'pistol';
     p.spawn(x, z, yaw); this.life++;
     g.mouseDown = g.clickQueued = g.mouseRightDown = g.stabQueued = false;
+    g.sfx = []; g.wasReloading = false; g.gunClip = null; g.knifeClip = null;
   }
 
   // ---------------------------------------------------------------- every 100 ms, also while the tab is hidden

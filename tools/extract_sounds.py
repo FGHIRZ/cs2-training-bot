@@ -46,6 +46,29 @@ SOUNDS = {
                     'sounds/weapons/knife/knife_hit_04', 'sounds/weapons/knife/knife_hit_05'],
         'deploy': ['sounds/weapons/knife/knife_deploy1'],
     },
+    # viewmodel draw / reload SoundEvents (named in the viewmodel clips' events, played at their clip times)
+    'weaponEvents': {
+        'Weapon_AK47.Clipout': ['sounds/weapons/ak47/ak47_clipout_01'],
+        'Weapon_AK47.Clipin': ['sounds/weapons/magazine_slide_01'],
+        'Weapon_AK47.AddAmmo': ['sounds/weapons/ak47/ak47_addammo_02'],
+        'Weapon_AK47.BoltPull': ['sounds/weapons/ak47/ak47_boltpull_01'],
+        'Weapon_AK47.BoltPull_Q': ['sounds/weapons/ak47/ak47_boltpull_01'],
+        'Weapon_AK47.WeaponMove1': ['sounds/weapons/movement3'],
+        'Weapon_AK47.Draw': ['sounds/weapons/ak47/ak47_draw'],
+        'Weapon_M4A1.Clipout': ['sounds/weapons/m4a1/m4a1_clipout'],
+        'Weapon_M4A1.Clipin': ['sounds/weapons/m4a1/m4a1_clipin'],
+        'Weapon_M4A1.AddAmmo': ['sounds/weapons/m4a1/m4a1_addammo_01'],
+        'Weapon_M4A1.ClipHit': ['sounds/weapons/m4a1/m4a1_cliphit'],
+        'Weapon_M4A1.Draw': ['sounds/weapons/m4a1/m4a1_draw'],
+        'Weapon_M4A1.BoltForward_Q': ['sounds/weapons/m4a1/m4a1_boltforward'],
+        'Weapon_M4A1.BoltBack_Q': ['sounds/weapons/m4a1/m4a1_boltback'],
+        'Weapon_DEagle.Clipout': ['sounds/weapons/deagle/de_clipout'],
+        'Weapon_DEagle.Clipin': ['sounds/weapons/magazine_slide_01'],
+        'Weapon_DEagle.AddAmmo': ['sounds/weapons/deagle/deagle_addammo_01'],
+        'Weapon_DEagle.Slideback': ['sounds/weapons/deagle/de_slideback'],
+        'Weapon_DEagle.Slideforward': ['sounds/weapons/deagle/de_slideforward'],
+        'Weapon_DEagle.Draw': ['sounds/weapons/deagle/de_draw'],
+    },
 }
 
 

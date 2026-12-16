@@ -84,5 +84,67 @@
   "deploy": [
    "knife_deploy1.wav"
   ]
+ },
+ "weaponEvents": {
+  "Weapon_AK47.Clipout": [
+   "ak47_clipout_01.wav"
+  ],
+  "Weapon_AK47.Clipin": [
+   "magazine_slide_01.mp3"
+  ],
+  "Weapon_AK47.AddAmmo": [
+   "ak47_addammo_02.wav"
+  ],
+  "Weapon_AK47.BoltPull": [
+   "ak47_boltpull_01.wav"
+  ],
+  "Weapon_AK47.BoltPull_Q": [
+   "ak47_boltpull_01.wav"
+  ],
+  "Weapon_AK47.WeaponMove1": [
+   "movement3.wav"
+  ],
+  "Weapon_AK47.Draw": [
+   "ak47_draw.wav"
+  ],
+  "Weapon_M4A1.Clipout": [
+   "m4a1_clipout.mp3"
+  ],
+  "Weapon_M4A1.Clipin": [
+   "m4a1_clipin.mp3"
+  ],
+  "Weapon_M4A1.AddAmmo": [
+   "m4a1_addammo_01.mp3"
+  ],
+  "Weapon_M4A1.ClipHit": [
+   "m4a1_cliphit.wav"
+  ],
+  "Weapon_M4A1.Draw": [
+   "m4a1_draw.mp3"
+  ],
+  "Weapon_M4A1.BoltForward_Q": [
+   "m4a1_boltforward.mp3"
+  ],
+  "Weapon_M4A1.BoltBack_Q": [
+   "m4a1_boltback.mp3"
+  ],
+  "Weapon_DEagle.Clipout": [
+   "de_clipout.wav"
+  ],
+  "Weapon_DEagle.Clipin": [
+   "magazine_slide_01.mp3"
+  ],
+  "Weapon_DEagle.AddAmmo": [
+   "deagle_addammo_01.mp3"
+  ],
+  "Weapon_DEagle.Slideback": [
+   "de_slideback.wav"
+  ],
+  "Weapon_DEagle.Slideforward": [
+   "de_slideforward.wav"
+  ],
+  "Weapon_DEagle.Draw": [
+   "de_draw.wav"
+  ]
  }
 }

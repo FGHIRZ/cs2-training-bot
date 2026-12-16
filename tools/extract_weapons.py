@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEAPONS = {
     'ak47': ('weapons/models/ak47/weapon_rif_ak47', 'AK-47'),
     'm4a4': ('weapons/models/m4a4/weapon_rif_m4a4', 'M4A4'),
+    'deagle': ('weapons/models/deagle/weapon_pist_deagle', 'Desert Eagle'),
     'knife': ('weapons/models/knife/knife_default_ct/weapon_knife_default_ct', 'Knife'),
 }
 
@@ -75,7 +76,14 @@ def decode_stream(vb_def, bl, origin):
         normal /= np.linalg.norm(normal, axis=1, keepdims=True)
     else:
         raise ValueError('unsupported NORMAL format %s' % nf)
-    return pos.astype(np.float32), normal, uv.astype(np.float32)
+    # rigid skin joint (BLENDINDICES byte, mesh-local; remapped to model skeleton indices in extract_weapon)
+    bf = next((f for (n, i), f in fields.items() if n.startswith('BLENDINDICES')), None)
+    if bf is not None and bf['m_Format'] == 30:  # R8G8B8A8_UINT: one bone per vertex (4 equal bytes)
+        row8 = np.frombuffer(raw, dtype=np.uint8, count=count * stride).reshape(count, stride)
+        joints = row8[:, bf['m_nOffset']].astype(np.int32)
+    else:
+        joints = np.zeros(count, dtype=np.int32)
+    return pos.astype(np.float32), normal, uv.astype(np.float32), joints
 
 
 def decode_indices(ib_def, bl):
@@ -173,6 +181,7 @@ def extract_weapon(V, wid, res_path, name, outdir, cache):
     assert sk['m_boneName'][0] == 'weapon'
     assert max(abs(x) for x in sk['m_boneRotParent'][0][:3]) < 1e-4, 'expected identity weapon bone rotation'
     dflt = data['m_nDefaultMeshGroupMask']; groups = data['m_refMeshGroupMasks']
+    remap_all = data.get('m_remappingTable', []); remap_starts = data.get('m_remappingTableStarts', [])
     # Knife models are authored with the blade along +Z; turn them +90° about Y so the blade points along +X like
     # the guns' barrels (still the weapon-bone frame: origin at the grip, y left, z up).
     knife_rot = '/knife/' in res_path
@@ -185,17 +194,25 @@ def extract_weapon(V, wid, res_path, name, outdir, cache):
             continue
         mdat = cs2res.kv3_block(bl[em['m_nDataBlock']][1])
         stream_ids = []
+        rstart = remap_starts[mi] if mi < len(remap_starts) else 0
+        rend = remap_starts[mi + 1] if mi + 1 < len(remap_starts) else len(remap_all)
+        remap = remap_all[rstart:rend]
         for vb in em['m_vertexBuffers']:
-            pos, normal, uv = decode_stream(vb, bl, origin)
+            pos, normal, uv, joints = decode_stream(vb, bl, origin)
             if knife_rot:
                 pos = np.stack([pos[:, 2], pos[:, 1], -pos[:, 0]], axis=1)
                 normal = np.stack([normal[:, 2], normal[:, 1], -normal[:, 0]], axis=1)
+            if remap:  # mesh-local joint index -> model skeleton bone index (weapon bones: weapon, bolt, clip...)
+                nj = np.zeros_like(joints)
+                for lj in range(len(remap)): nj[joints == lj] = remap[lj]
+                nj[(joints < 0) | (joints >= len(remap))] = remap[0]
+                joints = nj
             n = len(pos)
             def put(arr, dt='<f4'):
                 nonlocal out
                 while len(out) % 4: out += b'\0'
                 off = len(out); out += np.ascontiguousarray(arr).astype(dt).tobytes(); return off
-            desc = {'count': n, 'pos': put(pos), 'normal': put(normal), 'uv': put(uv)}
+            desc = {'count': n, 'pos': put(pos), 'normal': put(normal), 'uv': put(uv), 'joint': put(joints, '<u2')}
             streams.append(desc); stream_ids.append(len(streams) - 1)
         ibs = em['m_indexBuffers']
         for so in mdat['m_sceneObjects']:
@@ -231,7 +248,7 @@ def extract_weapon(V, wid, res_path, name, outdir, cache):
     for k, md in mats.items():
         mp = md.pop('source')
         md.update(build_weapon_material(V, mp, os.path.join(wdir, 'textures'), k, cache))
-    model = {'id': wid, 'name': name, 'bounds': [mn, mx], 'muzzle': muzzle, 'streams': streams, 'primitives': prims, 'materials': mats}
+    model = {'id': wid, 'name': name, 'bounds': [mn, mx], 'muzzle': muzzle, 'boneNames': sk['m_boneName'], 'boneParents': sk['m_nParent'], 'streams': streams, 'primitives': prims, 'materials': mats}
     open(os.path.join(wdir, 'model.bin'), 'wb').write(bytes(out))
     json.dump(model, open(os.path.join(wdir, 'model.json'), 'w'), separators=(',', ':'))
     print('%s: %d streams, %d primitives, bounds %s..%s, muzzle %s, %.0f KB bin, %.1fs' % (wid, len(streams), len(prims), mn, mx, muzzle, len(out) / 1024.0, time.time() - t0))
@@ -278,6 +295,71 @@ def extract_knife_vm(V, outdir):
     print('knife viewmodel: %d clips, %d frames, %d bones, %.1f KB' % (len(clips), sum(c['frames'] for c in clips.values()), len(names), len(blob) / 1024.0))
 
 
+# Gun first-person viewmodel clips (same 56-bone viewmodel skeleton as the knife) and the weapon's own skeleton
+# animation (magazine / slide / bolt bones, from each clip's secondary animation) that goes with them.
+VM_GUNS = {
+    'ak47': {'dir': 'rifle/rifle_ak', 'clips': {'idle': ('idle_ak', True), 'draw': ('draw_ak', False), 'reload': ('reload_ak', False)}},
+    'm4a4': {'dir': 'rifle/rifle_m4a4', 'clips': {'idle': ('idle_m4a4', True), 'draw': ('draw_m4a4', False), 'reload': ('reload_m4a4', False)}},
+    'deagle': {'dir': 'pistol/pistol_deagle', 'clips': {'idle': ('idle_deagle', True), 'draw': ('draw_deagle', False),
+                                                         'reload': ('reload_deagle', False), 'reload_empty': ('reload_empty_deagle', False)}},
+}
+VM_EVENTS = {
+    'Weapon_AK47.Clipout', 'Weapon_AK47.Clipin', 'Weapon_AK47.AddAmmo', 'Weapon_AK47.BoltPull', 'Weapon_AK47.BoltPull_Q',
+    'Weapon_AK47.WeaponMove1', 'Weapon_AK47.Draw',
+    'Weapon_M4A1.Clipout', 'Weapon_M4A1.Clipin', 'Weapon_M4A1.AddAmmo', 'Weapon_M4A1.ClipHit', 'Weapon_M4A1.Draw',
+    'Weapon_M4A1.BoltForward_Q', 'Weapon_M4A1.BoltBack_Q',
+    'Weapon_DEagle.Clipout', 'Weapon_DEagle.Clipin', 'Weapon_DEagle.AddAmmo', 'Weapon_DEagle.Slideback',
+    'Weapon_DEagle.Slideforward', 'Weapon_DEagle.Draw',
+}
+
+
+def _vm_skeleton(V, skel_path):
+    sk = cs2res.resource_kv3(V.get(skel_path if skel_path.endswith('_c') else skel_path + '_c'))
+    refs = sk['m_parentSpaceReferencePose']
+    return {'names': sk['m_boneIDs'], 'parents': list(sk['m_parentIndices']),
+            'pos': [list(map(float, r[:3])) for r in refs], 'rot': [list(map(float, r[4:8])) for r in refs]}
+
+
+def _frames7(D, blob, nbones):
+    F, bad = nm_frames(D, bytes.fromhex(blob))
+    assert bad == 0, bad
+    assert len(F[0]) == nbones, (len(F[0]), nbones)
+    arr = np.zeros((len(F), nbones, 7), dtype=np.float32)
+    for fi, pose in enumerate(F):
+        for bi, (p, q) in enumerate(pose):
+            arr[fi, bi, 0:3] = p; arr[fi, bi, 3:7] = q
+    return arr
+
+
+def extract_gun_vm(V, wid, outdir):
+    g = VM_GUNS[wid]
+    skel = _vm_skeleton(V, VM_SKELETON)
+    blob = bytearray(); clips = {}; wclips = {}; wskel = None
+    for key, (cname, loop) in g['clips'].items():
+        D = cs2res.resource_kv3(V.get('animation/anims/viewmodel/%s/%s.vnmclip_c' % (g['dir'], cname)))
+        arr = _frames7(D, D['m_compressedPoseData'].get('_blob_hex', ''), len(skel['names']))
+        off = len(blob); blob += arr.tobytes()
+        sounds = []
+        for ev in D.get('m_events', []):
+            if ev.get('_class') == 'CNmSoundEvent' and ev.get('m_name') in VM_EVENTS:
+                st = ev.get('m_flStartTime'); st = st.get('m_flValue') if isinstance(st, dict) else st
+                sounds.append([round(float(st or 0.0), 3), ev['m_name']])
+        clips[key] = {'frames': len(arr), 'offset': off, 'duration': round(float(D['m_flDuration']), 4), 'loop': loop, 'sounds': sounds}
+        sec = (D.get('m_secondaryAnimations') or [None])[0]
+        if sec:
+            if wskel is None:
+                wskel = _vm_skeleton(V, sec['m_skeleton'])
+            warr = _frames7(sec, sec['m_compressedPoseData'].get('_blob_hex', ''), len(wskel['names']))
+            woff = len(blob); blob += warr.tobytes()
+            wclips[key] = {'frames': len(warr), 'offset': woff}
+        print('  vm %-6s %-13s %2d frames %.3f s  sounds %s' % (wid, key, len(arr), D['m_flDuration'], [s[1].rsplit('.', 1)[-1] for s in sounds]))
+    meta = {'skeleton': skel, 'clips': clips, 'weaponSkeleton': wskel, 'weaponClips': wclips}
+    wdir = os.path.join(outdir, wid); os.makedirs(wdir, exist_ok=True)
+    json.dump(meta, open(os.path.join(wdir, 'vm.json'), 'w'), separators=(',', ':'))
+    open(os.path.join(wdir, 'vm.bin'), 'wb').write(bytes(blob))
+    print('%s viewmodel: %d clips, %d bones + weapon %d bones, %.1f KB' % (wid, len(clips), len(skel['names']), len(wskel['names']) if wskel else 0, len(blob) / 1024.0))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cs2', default=cs2res.DEFAULT_CS2)
@@ -292,6 +374,9 @@ def main():
         extract_weapon(V, wid, res_path, name, a.out, cache)
     if 'knife' in a.weapons or os.path.exists(os.path.join(a.out, 'knife')):
         extract_knife_vm(V, a.out)
+    for wid in VM_GUNS:
+        if wid in a.weapons or os.path.exists(os.path.join(a.out, wid)):
+            extract_gun_vm(V, wid, a.out)
     json.dump({'weapons': {wid: wid + '/model.json' for wid in WEAPONS if os.path.exists(os.path.join(a.out, wid, 'model.json'))}}, open(os.path.join(a.out, 'index.json'), 'w'), indent=1)
 
 

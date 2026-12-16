@@ -71,6 +71,7 @@ export const WEAPONS = {
     id: 'rifle', name: 'AK-47', slot: 1, automatic: true,
     damage: 36, armorPen: 0.775, rangeMod: 0.98, hsMult: 4,
     fireInterval: 0.1, mag: 30, reserve: 90, reloadTime: 2.467, maxSpeed: 215,
+    deployTime: 1.0, // m_flDeployDuration (draw_ak viewmodel clip)
     spread: 0.6,
     inacc: { stand: 6.41, crouch: 4.81, move: 175.06, fire: 7.8, jump: 140.76, jumpInitial: 100.94, jumpApex: 0, land: 0.242, ladder: 140, reload: 0 },
     recovery: { stand: 0.368, crouch: 0.305257, standFinal: 0.506, crouchFinal: 0.419728, transition: [2, 5] },
@@ -81,6 +82,7 @@ export const WEAPONS = {
     id: 'rifle2', name: 'M4A4', slot: 1, automatic: true,
     damage: 33, armorPen: 0.7, rangeMod: 0.97, hsMult: 4,
     fireInterval: 0.09, mag: 30, reserve: 120, reloadTime: 3.067, maxSpeed: 225,
+    deployTime: 1.1333, // m_flDeployDuration (draw_m4a4 viewmodel clip)
     spread: 0.6,
     inacc: { stand: 4.9, crouch: 4.1, move: 137.88, fire: 7.0, jump: 97.27, jumpInitial: 94.41, jumpApex: 0, land: 0.192, ladder: 110.994, reload: 0 },
     recovery: { stand: 0.338941, crouch: 0.2421, standFinal: 0.466044, crouchFinal: 0.332888, transition: [2, 5] },
@@ -91,6 +93,7 @@ export const WEAPONS = {
     id: 'pistol', name: 'Desert Eagle', slot: 2, automatic: false,
     damage: 53, armorPen: 0.932, rangeMod: 0.85, hsMult: 3.9,
     fireInterval: 0.225, mag: 7, reserve: 21, reloadTime: 2.2, maxSpeed: 230,
+    deployTime: 1.0, // m_flDeployDuration (draw_deagle viewmodel clip)
     spread: 2,
     inacc: { stand: 4.2, crouch: 2.18, move: 48.1, fire: 72.23, jump: 40.55, jumpInitial: 548.82, jumpApex: 331.55, land: 0.043, ladder: 152, reload: 0 },
     recovery: { stand: 0.8112, crouch: 0.449927, standFinal: 0.8112, crouchFinal: 0.449927, transition: [3, 10] },

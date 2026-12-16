@@ -8,7 +8,7 @@ import { preloadWeapons, weaponLoaded, createWeaponMesh } from '../weapons.js';
 // gun mount on the animated `wpn` bone: box-gun axes (x right, y up, -z barrel) -> CS2 model space
 const GUN_MOUNT = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0));
 // weapon slot ids (config.js WEAPONS) -> extracted weapon skin ids
-const WEAPON_SKIN = { rifle: 'ak47', rifle2: 'm4a4', knife: 'knife' };
+const WEAPON_SKIN = { rifle: 'ak47', rifle2: 'm4a4', pistol: 'deagle', knife: 'knife' };
 
 // What a bot looks like: the CS2 agent skin (skinned mesh + skeleton driven by the same animation clips as the
 // hitbox capsules), or the capsule body until the agent assets are loaded / when they are unavailable. Plus the gun,

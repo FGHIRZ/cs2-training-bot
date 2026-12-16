@@ -6,7 +6,7 @@ import * as THREE from './three.js';
 // and onto a first-person holder rotated by the same Source -> simulator-space matrix the agents use.
 const BASE = new URL('./assets/weapons/', import.meta.url).href;
 export const CONV = new THREE.Matrix4().set(0, -1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 1);
-export const WEAPON_IDS = ['ak47', 'm4a4', 'knife'];
+export const WEAPON_IDS = ['ak47', 'm4a4', 'deagle', 'knife'];
 const models = new Map();
 let preloadPromise = null;
 
@@ -38,6 +38,8 @@ function parseWeapon(id, meta, buf) {
     position: new THREE.BufferAttribute(new Float32Array(buf, s.pos, s.count * 3), 3),
     normal: new THREE.BufferAttribute(new Float32Array(buf, s.normal, s.count * 3), 3),
     uv: new THREE.BufferAttribute(new Float32Array(buf, s.uv, s.count * 2), 2),
+    // rigid skin bone per vertex (index into meta.boneNames; weapon bones: weapon, bolt, clip, slide, ...)
+    joint: s.joint !== undefined ? new Uint16Array(buf, s.joint, s.count) : null,
   }));
   const geometries = meta.primitives.map(p => {
     const st = streams[p.stream];
@@ -45,13 +47,14 @@ function parseWeapon(id, meta, buf) {
     g.setAttribute('position', st.position); g.setAttribute('normal', st.normal); g.setAttribute('uv', st.uv);
     g.setIndex(new THREE.BufferAttribute(p.indexType === 'u32' ? new Uint32Array(buf, p.indexOffset, p.indexCount) : new Uint16Array(buf, p.indexOffset, p.indexCount), 1));
     g.computeBoundingSphere();
-    return { geometry: g, material: materials[p.material] };
+    return { geometry: g, material: materials[p.material], joint: st.joint, count: st.count };
   });
   const [mx, my, mz] = meta.muzzle; // Source weapon-bone space
   return {
     id, name: meta.name, bounds: meta.bounds,
     muzzleSrc: new THREE.Vector3(mx, my, mz),
     muzzleLocal: new THREE.Vector3(-my, mz, -mx), // in simulator space (x right, y up, -z forward)
+    boneNames: meta.boneNames || [], boneParents: meta.boneParents || [],
     geometries,
   };
 }

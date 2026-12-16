@@ -25,11 +25,12 @@ import { Sound } from './audio.js';
 import { initMenu, applyCrosshair } from './ui.js';
 import { preloadWeapons, createWeaponMesh, CONV } from './weapons.js';
 import { preloadAgents, createAgentFigure, agentForColor } from './agents.js';
-import { preloadViewmodel, viewmodelLoaded, createKnifeViewmodel, viewmodelClipDuration } from './viewmodel.js';
+import { preloadViewmodel, viewmodelLoaded, createViewmodel, viewmodelClip } from './viewmodel.js';
 
 const $ = (id) => document.getElementById(id);
 const VIEW_RECOIL = 0.45;     // share of aim punch that moves the view
 const D2R = Math.PI / 180;
+const _vmMuzzle = new THREE.Vector3(); // scratch: CS2 viewmodel gun muzzle position
 // CS2 FOVs use Source's convention: horizontal at 4:3, expanding horizontally on wider screens (vertical constant).
 // fov 90 (game camera) -> 73.74° vertical; viewmodel_fov 60 (first-person viewmodel) -> 46.83° vertical.
 const FOV_V = 2 * Math.atan(Math.tan(45 * D2R) * 0.75) / D2R;
@@ -289,7 +290,11 @@ class Game {
     // vmWeapons: gun only (used if the agent first-person arms are unavailable). vmFp: the first-person arms /
     // sleeves of each agent skinned on the same rifle clips as the bots, holding the gun on its wpn bone; the gun
     // is pinned to the view-model framing (goal) while the hands and sleeves follow the animation.
-    this.vmWeapons = {}; this.vmMuzzlePos = {}; this.vmFp = {}; this.knifeVm = {}; this.knifeClip = null;
+    this.vmWeapons = {}; this.vmMuzzlePos = {}; this.vmFp = {}; this.vmRigs = {}; this.knifeClip = null;
+    this.gunClip = null; this.sfx = []; this.wasReloading = false;
+    // muzzle flash for the CS2 viewmodel gun rigs (placed at the weapon skeleton's muzzle bone each frame)
+    this.vmFlash = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
+    this.vmFlash.visible = false; this.vmFlash.renderOrder = 5; this.vmScene.add(this.vmFlash);
     Promise.all([preloadWeapons(), preloadAgents(), preloadViewmodel()]).then(() => {
       // framing of the weapon bone inside the view-model group (x right, y up, -z forward)
       // (framed for the viewmodel_fov 60 camera; same composition as before at the old wider 60° vertical camera)
@@ -332,13 +337,15 @@ class Game {
           this.vmFp[ag + ':knife'] = { rig, gun: knife, goal: kGoal.clone(), inv: new THREE.Matrix4(), muzzle: null };
         }
       }
-      // Real CS2 knife viewmodel (src/viewmodel.js): the agent's first-person arms re-skinned on CS2's viewmodel
-      // skeleton, holding the knife on its `wpn` bone, animated by CS2's own viewmodel clips (idle, draw, slash, stab).
+      // Real CS2 viewmodel rigs (src/viewmodel.js): the agent's first-person arms re-skinned on CS2's viewmodel
+      // skeleton, holding the weapon on its `wpn` bone, animated by CS2's own viewmodel clips: knife (idle, draw,
+      // slash, stab) and guns (idle, draw, reload with the weapon skeleton's magazine / bolt / slide secondary
+      // animation).
       if (viewmodelLoaded()) {
-        for (const ag of ['ctm_sas', 'tm_phoenix']) {
-          const fig = createKnifeViewmodel(ag); if (!fig) continue;
+        for (const wid of ['ak47', 'm4a4', 'deagle', 'knife']) for (const ag of ['ctm_sas', 'tm_phoenix']) {
+          const fig = createViewmodel(ag, wid); if (!fig) continue;
           fig.holder.visible = false; this.vmScene.add(fig.holder);
-          this.knifeVm[ag] = fig;
+          this.vmRigs[ag + ':' + wid] = fig;
         }
       }
     });
@@ -447,6 +454,7 @@ class Game {
     this.loadMap(this.mapFor(mode));
     const p = this.player;
     p.primary = this.settings.weapon; p.current = p.primary; p.lastWeapon = 'pistol';
+    this.sfx = []; this.wasReloading = false; this.gunClip = null; this.knifeClip = null;
     $('killfeed').innerHTML = '';
     this.setCenter('', '');
     this.frozen = false;
@@ -965,6 +973,9 @@ class Game {
       if (p.aimPunch < 0.001) p.aimPunch = 0;
       p.weapon.update(DT, now, b);
       if (p.weapon.infinite && p.weapon.ammo === 0 && !p.weapon.reloading) p.weapon.startReload(now);
+      // a reload started (R key, empty-mag auto reload, dry fire): play the CS2 reload viewmodel clip + sounds
+      const rl = p.weapon.reloading;
+      if (rl !== this.wasReloading) { this.wasReloading = rl; if (rl && !p.weapon.def.melee) this.onReloadStart(); }
     } else {
       b.prev.copy(b.pos);
     }
@@ -976,6 +987,11 @@ class Game {
         bot.stepAcc = (bot.stepAcc || 0) + bot.body.speed2d * DT;
         if (bot.stepAcc > 75) { bot.stepAcc = 0; if (!this.headless) this.sound.step(bot.body.pos); }
       }
+    }
+    // scheduled viewmodel SoundEvents (draw / reload clip timings, game time) in clip order
+    for (let i = 0; i < this.sfx.length;) {
+      if (this.sfx[i].at <= now) { const ev = this.sfx[i].name; this.sfx.splice(i, 1); if (!this.headless) this.sound.event(ev); }
+      else i++;
     }
 
     if (this.mode === 'duel') this.duelTick();
@@ -1399,39 +1415,59 @@ class Game {
     const p = this.viewSubject() || this.player, wid = p.weapon.def.id;
     const isPistol = wid === 'pistol', isKnife = wid === 'knife';
     const rifleId = wid === 'rifle2' ? 'm4a4' : 'ak47';
+    const rigId = isKnife ? 'knife' : isPistol ? 'deagle' : rifleId;
     // first-person arms of the agent we are looking out of (player: SAS; a spectated bot: its own agent)
     const fpAgent = p.color !== undefined ? agentForColor(p.color) : 'ctm_sas';
-    const kn = isKnife ? this.knifeVm[fpAgent] : null; // real CS2 viewmodel rig (preferred)
-    const fp = kn ? null : isKnife ? this.vmFp[fpAgent + ':knife'] : !isPistol ? this.vmFp[fpAgent + ':' + rifleId] : null;
-    const realRifle = !isPistol && !isKnife && !fp && this.vmWeapons[rifleId];
-    const realKnife = isKnife && !kn && !fp && this.vmKnifeAlone;
-    for (const m of this.vmParts.rifle) m.visible = !isPistol && !isKnife && !realRifle && !fp;
-    for (const m of this.vmParts.pistol) m.visible = isPistol;
-    for (const m of this.vmParts.knife) m.visible = isKnife && !kn && !fp && !realKnife;
-    for (const id of Object.keys(this.vmWeapons)) this.vmWeapons[id].visible = !!realRifle && id === rifleId;
-    if (this.vmKnifeAlone) this.vmKnifeAlone.visible = !!realKnife;
+    const rig = this.vmRigs[fpAgent + ':' + rigId] || null; // CS2 viewmodel rig (preferred)
+    // fallbacks if the CS2 viewmodel assets are missing: old arms-on-rifle-clips rig / box weapons
+    const fpKey = isKnife ? 'knife' : rifleId;
+    const fp = rig ? null : (isKnife || !isPistol) ? this.vmFp[fpAgent + ':' + fpKey] : null;
+    const oldRifle = !rig && !isPistol && !isKnife && !fp && this.vmWeapons[rifleId];
+    const oldKnife = !rig && isKnife && !fp && this.vmKnifeAlone;
+    for (const m of this.vmParts.rifle) m.visible = !rig && !isPistol && !isKnife && !oldRifle && !fp;
+    for (const m of this.vmParts.pistol) m.visible = !rig && isPistol;
+    for (const m of this.vmParts.knife) m.visible = !rig && isKnife && !fp && !oldKnife;
+    for (const id of Object.keys(this.vmWeapons)) this.vmWeapons[id].visible = !!oldRifle && id === rifleId;
+    if (this.vmKnifeAlone) this.vmKnifeAlone.visible = !!oldKnife;
     for (const k of Object.keys(this.vmFp)) this.vmFp[k].rig.root.visible = this.vmFp[k] === fp;
-    for (const k of Object.keys(this.knifeVm)) this.knifeVm[k].holder.visible = this.knifeVm[k] === kn;
-    if (kn) {
-      // CS2 viewmodel clips: idle loop, draw when pulled out, slash / stab on attack; one-shots return to idle
-      const C = this.knifeClip || (this.knifeClip = { name: 'idle_knife', t: 0, loop: true });
-      C.t += dt;
-      let dur = viewmodelClipDuration(C.name) || 1;
-      if (!C.loop && C.t >= dur) {
-        const idleDur = viewmodelClipDuration('idle_knife') || 2;
-        C.name = 'idle_knife'; C.loop = true; C.t = (C.t - dur) % idleDur;
+    for (const k of Object.keys(this.vmRigs)) this.vmRigs[k].holder.visible = this.vmRigs[k] === rig;
+    let flashRig = false;
+    if (rig) {
+      // CS2 viewmodel clips: knife idle/draw/attacks; guns idle/draw/reload (+ reload_empty for the Deagle)
+      if (isKnife) {
+        const C = this.knifeClip || (this.knifeClip = { name: 'idle_knife', t: 0 });
+        C.t += dt;
+        const info = viewmodelClip('knife', C.name) || viewmodelClip('knife', 'idle_knife');
+        if (info && !info.loop && C.t >= info.duration) { C.name = 'idle_knife'; C.t = 0; }
+        rig.update(C.name, C.t);
+      } else {
+        let C = this.gunClip;
+        if (!C || C.wid !== rigId) C = this.gunClip = { wid: rigId, name: 'idle', t: 0 };
+        const info = viewmodelClip(rigId, C.name) || viewmodelClip(rigId, 'idle');
+        C.t += dt;
+        if (info && C.name !== 'idle' && !info.loop) {
+          if (C.name === 'draw') { if (C.t >= info.duration) { C.name = 'idle'; C.t = 0; } }
+          else if (C.name === 'reload' || C.name === 'reload_empty') {
+            if (!p.weapon.reloading) { C.name = 'idle'; C.t = 0; }
+            else if (C.t >= info.duration) C.t = info.duration - 1e-4; // hold the last frame until the mag is full
+          }
+        }
+        rig.update(C.name, C.t);
       }
-      kn.update(C.name, C.t);
-      // light CS2-style view bob on top of the clips (simulator view space: x right, y up, -z forward)
+      // light view bob + recoil kick on top of the clips (simulator view space: x right, y up, -z forward)
       const kb = p.body.onGround ? Math.min(1, p.body.speed2d / 250) : 0, tt = this.now * 9;
-      kn.holder.position.set(Math.sin(tt) * 0.45 * kb, Math.abs(Math.cos(tt)) * 0.35 * kb, 0);
-      kn.holder.rotation.z = Math.sin(tt * 0.5) * 0.012 * kb;
+      rig.holder.position.set(Math.sin(tt) * 0.45 * kb, Math.abs(Math.cos(tt)) * 0.35 * kb, isKnife ? 0 : this.kick * 1.1);
+      rig.holder.rotation.set(isKnife ? 0 : this.kick * 0.05, 0, Math.sin(tt * 0.5) * 0.012 * kb);
+      if (!isKnife && this.flashT > 0 && rig.getMuzzle(_vmMuzzle)) {
+        this.vmFlash.position.copy(_vmMuzzle); this.vmFlash.rotation.z = Math.random() * Math.PI; this.vmFlash.visible = true; flashRig = true;
+      }
     } else if (fp) {
-      // fallback: pose the arms on the same clips + aim pitch as the hitbox rig, then pin the knife (wpn bone) to the framing
+      // fallback: pose the arms on the same clips + aim pitch as the hitbox rig, then pin the weapon (wpn bone) to the framing
       fp.rig.update(p.rig.anim, p.rig.anim.phase, p.pitch || 0);
       fp.rig.root.matrix.multiplyMatrices(fp.goal, fp.inv.copy(fp.rig.wpnWorld).invert());
       fp.rig.root.matrixWorldNeedsUpdate = true;
     }
+    if (!flashRig) this.vmFlash.visible = false;
     this.kick = Math.max(0, this.kick - dt * 12);
     const sp = p.body.speed2d / 250, t = this.now * 9;
     const bob = p.body.onGround ? sp : 0;
@@ -1439,7 +1475,7 @@ class Game {
     this.vmReload = (this.vmReload || 0) + (rel - (this.vmReload || 0)) * Math.min(1, dt * 10);
     this.vm.position.set(7 + Math.sin(t) * 0.5 * bob, -7.5 + Math.abs(Math.cos(t)) * 0.4 * bob - this.vmReload * 6, -13 + this.kick * 1.6);
     this.vm.rotation.set(this.kick * 0.06 - this.vmReload * 0.5, 0, 0);
-    // knife swing: sideways slash (alternating sides) or a forward stab
+    // fallback box-knife swing: sideways slash (alternating sides) or a forward stab
     const sw = this.vmKnifeSwing;
     if (sw && (sw.t += dt) >= sw.dur) this.vmKnifeSwing = null;
     if (isKnife && this.vmKnifeSwing) {
@@ -1451,12 +1487,13 @@ class Game {
       }
     }
     this.flashT -= dt;
-    this.muzzle.visible = this.flashT > 0 && !isKnife;
-    if (isKnife) { /* no muzzle flash on the knife */ }
-    else if (isPistol) this.muzzle.position.set(0, 0.5, -13);
-    else if (fp) this.muzzle.position.set(...fp.muzzle);
-    else if (realRifle) this.muzzle.position.set(...this.vmMuzzlePos[rifleId]);
-    else this.muzzle.position.set(0, 0.5, -33);
+    this.muzzle.visible = !rig && this.flashT > 0 && !isKnife;
+    if (!isKnife) {
+      if (isPistol) this.muzzle.position.set(0, 0.5, -13);
+      else if (fp) this.muzzle.position.set(...fp.muzzle);
+      else if (oldRifle) this.muzzle.position.set(...this.vmMuzzlePos[rifleId]);
+      else this.muzzle.position.set(0, 0.5, -33);
+    }
     this.muzzle.rotation.z = Math.random() * Math.PI;
   }
 
@@ -1769,6 +1806,27 @@ class Game {
     document.addEventListener('contextmenu', (e) => { if (!this.paused && !this.tuning) e.preventDefault(); });
   }
 
+  // weapon slot id (config.js WEAPONS) -> viewmodel asset id (src/assets/weapons/<id>/vm.json + model.json)
+  viewmodelIdFor(id) {
+    return id === 'rifle' ? 'ak47' : id === 'rifle2' ? 'm4a4' : id === 'pistol' ? 'deagle' : id === 'knife' ? 'knife' : null;
+  }
+  // queue the SoundEvents of a draw/reload clip at their CS2 clip times (played by tick in game time)
+  queueClipSounds(rid, clipName) {
+    if (this.headless) return;
+    const info = viewmodelClip(rid, clipName); if (!info || !info.sounds) return;
+    for (const [t, name] of info.sounds) this.sfx.push({ at: this.now + t, name });
+  }
+  // a player reload started: play the gun's CS2 reload viewmodel clip (empty variant for the Deagle at 0 ammo) + sounds
+  onReloadStart() {
+    const p = this.player, w = p.weapon, rid = this.viewmodelIdFor(w.def.id);
+    if (!rid || rid === 'knife') return;
+    const empty = rid === 'deagle' && w.ammo === 0 && viewmodelClip(rid, 'reload_empty');
+    const clipName = empty ? 'reload_empty' : 'reload';
+    if (!viewmodelClip(rid, clipName)) return;
+    this.gunClip = { wid: rid, name: clipName, t: 0 };
+    this.queueClipSounds(rid, clipName);
+  }
+
   switchWeapon(id) {
     const p = this.player;
     if (!id || id === p.current) return;
@@ -1776,11 +1834,20 @@ class Game {
     p.current = id;
     const w = p.weapon;
     w.reloadEnd = 0;
-    const draw = w.def.deployTime ?? 0.4; // draw time (CS2 m_flDeployDuration for the knife)
+    const draw = w.def.deployTime ?? 0.4; // draw time (CS2 m_flDeployDuration)
     w.nextFire = Math.max(w.nextFire, this.now + draw);
-    if (w.def.melee) { w.nextStab = Math.max(w.nextStab, this.now + draw); this.knifePlay('draw_knife'); }
     this.vmKnifeSwing = null;
-    if (w.def.melee && !this.headless) this.sound.knife('deploy');
+    this.sfx = []; this.wasReloading = false; // drop pending reload sounds
+    if (w.def.melee) {
+      w.nextStab = Math.max(w.nextStab, this.now + draw);
+      this.knifePlay('draw_knife');
+      if (!this.headless) this.sound.knife('deploy');
+    } else {
+      // CS2 draw clip for the gun being pulled out + its sounds (bolt pull, draw...)
+      const rid = this.viewmodelIdFor(id);
+      this.gunClip = { wid: rid, name: 'draw', t: 0 };
+      this.queueClipSounds(rid, 'draw');
+    }
   }
 }
 

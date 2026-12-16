@@ -35,10 +35,10 @@ export class Sound {
     loadManifest().then(async m => {
       if (!m || !this.ctx) return;
       this.manifest = m;
-      const files = [];
-      const collect = v => { if (Array.isArray(v)) files.push(...v); else if (v && typeof v === 'object') Object.values(v).forEach(collect); };
+      const files = new Set();
+      const collect = v => { if (Array.isArray(v)) v.forEach(f => files.add(f)); else if (v && typeof v === 'object') Object.values(v).forEach(collect); };
       collect(m);
-      await Promise.all(files.map(async f => {
+      await Promise.all([...files].map(async f => {
         try {
           const ab = await (await fetch(BASE + f)).arrayBuffer();
           this.buf[f] = await new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej));
@@ -156,6 +156,17 @@ export class Sound {
     if (swish) f.frequency.exponentialRampToValueAtTime(600, t + 0.12);
     const g = c.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
     src.connect(f).connect(g).connect(this._out(pos)); src.start(t); src.stop(t + 0.16);
+  }
+  // named weapon SoundEvents from CS2's viewmodel clips (draw / reload): 'Weapon_AK47.Clipout', 'Weapon_M4A1.Clipin',
+  // 'Weapon_DEagle.Draw', ... Played at the clip's event times (main.js schedules them).
+  event(name, pos = null) {
+    if (!this.ctx) return;
+    const buf = this._pick('weaponEvents', name);
+    if (!buf) return;
+    const kind = name.slice(name.lastIndexOf('.') + 1);
+    const gain = ({ Clipout: 0.8, Clipin: 0.6, AddAmmo: 0.85, BoltPull: 0.8, BoltPull_Q: 0.65, ClipHit: 0.65,
+      Slideback: 0.7, Slideforward: 0.7, Draw: 0.5, BoltForward_Q: 0.6, BoltBack_Q: 0.6, WeaponMove1: 0.4 }[kind]) ?? 0.65;
+    this._play(buf, pos, gain, 0.97 + Math.random() * 0.06);
   }
   kill() { this._beep(660, 0.08, 0.15, 'triangle'); setTimeout(() => this._beep(990, 0.12, 0.15, 'triangle'), 70); }
   roundStart() { this._beep(520, 0.15, 0.12, 'sine'); }
