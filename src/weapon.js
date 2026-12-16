@@ -30,8 +30,8 @@ export class WeaponState {
     this.nextFire = 0;
     this.reloadEnd = 0;
     this.penalty = 0;          // m_fAccuracyPenalty, in 1/1000 rad
-    this.recoilIdx = 0;        // m_iRecoilIndex: shot position in the spray pattern (and recovery transition)
-    this.recoilTime = 0;       // m_flRecoilIndex: continuous index, decays after firing stops
+    this.recoilIdx = 0;        // integer part of recoilTime: shot position in the spray pattern / recovery transition
+    this.recoilTime = 0;       // m_flRecoilIndex: continuous index, decays after firing stops (pattern follows it)
     this.punch = { p: 0, y: 0 }; // aim punch in degrees (bullet offset from the view angles)
     this.lastShot = -10;
     this.infinite = false;
@@ -83,10 +83,13 @@ export class WeaponState {
     else this.penalty = target + (this.penalty - target) * Math.exp(-(LN10 / this.recoveryTime(body)) * dt);
 
     const idle = now - this.lastShot > d.fireInterval * RECOIL.decayThreshold;
-    // recoil index decays when not firing full-auto; below the cutoff the pattern and recovery restart at 0
-    if (this.recoilTime > 0 && idle) {
-      this.recoilTime *= Math.exp(-RECOIL.decayCoefficient * LN10 * dt);
-      if (this.recoilTime <= RECOIL.cutoff) { this.recoilTime = 0; this.recoilIdx = 0; }
+    // Continuous recoil index (m_flRecoilIndex): decays while not firing full-auto. The pattern / recovery-transition
+    // index is its integer part (as in CS:GO: `int nRecoilIndex = m_flRecoilIndex`), so the spray resumes from where
+    // the decayed index sits, drops back to bullet 1 once it falls below 1, and snaps to 0 at the cutoff.
+    if (this.recoilTime > 0) {
+      if (idle) this.recoilTime = this.recoilTime <= RECOIL.cutoff ? 0 : this.recoilTime * Math.exp(-RECOIL.decayCoefficient * LN10 * dt);
+      if (this.recoilTime <= RECOIL.cutoff) this.recoilTime = 0;
+      this.recoilIdx = Math.floor(this.recoilTime + 1e-9);
     }
     // aim punch decays once the burst is over
     if (idle) {
@@ -165,13 +168,15 @@ export class WeaponState {
       inacc,
       index: this.recoilIdx,
     };
-    // advance the spray pattern: punch for the *next* bullet
+    // advance the spray pattern: punch for the *next* bullet. The pattern entry is the integer part of the continuous
+    // recoil index, so a shot after a partial pause resumes from the decayed position and a full pause restarts at 1.
     const pat = d.pattern;
-    const i = Math.min(this.recoilIdx, pat.length - 2);
+    const ri = this.recoilTime;
+    const i = Math.min(Math.floor(ri + 1e-9), pat.length - 2);
     this.punch.p += pat[i + 1][0] - pat[i][0];
     this.punch.y += pat[i + 1][1] - pat[i][1];
-    this.recoilIdx = Math.min(this.recoilIdx + 1, pat.length - 1);
-    this.recoilTime = this.recoilIdx;
+    this.recoilTime = Math.min(ri + 1, pat.length - 1);
+    this.recoilIdx = Math.min(Math.floor(this.recoilTime + 1e-9), pat.length - 1);
 
     this.penalty += d.inacc.fire;
     this.ammo--;
