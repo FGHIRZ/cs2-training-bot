@@ -64,6 +64,7 @@ export function applyCrosshair(ch) {
   r.setProperty('--ch-th', ch.thickness * 2 + 'px');
   r.setProperty('--ch-outline', ch.outline ? '1px' : '0px');
   $('crosshair').classList.toggle('dot', ch.dot);
+  $('ch-demo')?.classList.toggle('dot', ch.dot);
 }
 
 const fmt = (v, unit, step) => unit === '%' ? Math.round(v * 100) + '%' : unit === 's' ? Math.round(v * 1000) + 'ms'
@@ -136,6 +137,15 @@ export function initMenu(game) {
   initAiLab(game);
   initOnline(game);
 
+  // menu tabs: Play / Settings / Stats / AI labs / Controls
+  const showTab = (t) => {
+    for (const b of document.querySelectorAll('.tab-btn')) b.classList.toggle('on', b.dataset.tab === t);
+    for (const p of document.querySelectorAll('#menu .tab')) p.classList.toggle('hidden', p.id !== 'tab-' + t);
+    if (t === 'stats') game.renderMenuStats();
+  };
+  for (const b of document.querySelectorAll('.tab-btn, .go-tab'))
+    b.addEventListener('click', (e) => { e.preventDefault(); showTab(b.dataset.tab); });
+
   for (const el of document.querySelectorAll('input[name=mode]')) {
     el.checked = el.value === s.mode;
     el.addEventListener('change', () => { s.mode = el.value; game.saveSettings(); showForMode(); });
@@ -190,8 +200,6 @@ export function initMenu(game) {
   bind('weapon', 'weapon');
   bind('sens', 'sens', s, v => Math.max(0.01, parseFloat(v) || 1));
   bind('volume', 'volume', s, parseFloat);
-  bind('fullscreen', 'fullscreen', s, v => v, 'checked');
-  if (!navigator.keyboard?.lock) $('fs-row')?.classList.add('hidden'); // only Chromium can capture Ctrl+W (in fullscreen)
   bind('showSpeed', 'showSpeed', s, v => v, 'checked');
   bind('showTracers', 'showTracers', s, v => v, 'checked');
   bind('showPattern', 'showPattern', s, v => v, 'checked');

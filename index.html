@@ -44,145 +44,185 @@
 
 <div id="menu">
   <div class="menu-inner">
-    <header>
+    <header class="menu-head">
       <h1>Duel Trainer</h1>
-      <p class="tag">Tactical-shooter aim &amp; movement drills — movement, spray and bots you can tune.</p>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab-btn on" data-tab="play">Play</button>
+        <button type="button" class="tab-btn" data-tab="settings">Settings</button>
+        <button type="button" class="tab-btn" data-tab="stats">Stats</button>
+        <button type="button" class="tab-btn" data-tab="labs">AI labs</button>
+        <button type="button" class="tab-btn" data-tab="help">Controls</button>
+      </nav>
     </header>
 
-    <section>
-      <h2>Mode</h2>
+    <!-- ============ PLAY ============ -->
+    <div class="tab" id="tab-play">
       <div class="modes">
-        <label class="mode"><input type="radio" name="mode" value="duel" /><b>Duel</b><span>1v1 rounds vs a bot that peeks or holds angles.</span></label>
-        <label class="mode"><input type="radio" name="mode" value="spray" /><b>Spray lab</b><span>Spray at a wall, read your pattern and group size.</span></label>
-        <label class="mode"><input type="radio" name="mode" value="strafe" /><b>Counter-strafe</b><span>Strafing dummies. Every shot is graded: were you stopped?</span></label>
-        <label class="mode"><input type="radio" name="mode" value="online" /><b>Online</b><span>Play your friends: send them a link. 2 to 8 players, last one alive wins the round.</span></label>
-        <label class="mode"><input type="radio" name="mode" value="spec" /><b>Spectate</b><span>Watch two bots fight: duel setups, or site rounds (attack, plant, retake). Free camera or either bot's POV.</span></label>
+        <label class="mode"><input type="radio" name="mode" value="duel" /><b>Duel</b><span>1v1 vs a bot</span></label>
+        <label class="mode"><input type="radio" name="mode" value="spray" /><b>Spray lab</b><span>learn the recoil</span></label>
+        <label class="mode"><input type="radio" name="mode" value="strafe" /><b>Counter-strafe</b><span>stop, then shoot</span></label>
+        <label class="mode"><input type="radio" name="mode" value="online" /><b>Online</b><span>play your friends</span></label>
+        <label class="mode"><input type="radio" name="mode" value="spec" /><b>Spectate</b><span>watch bots fight</span></label>
       </div>
-    </section>
 
-    <div class="cols">
       <section id="mode-box">
         <h2 id="mode-title">Duel</h2>
-        <div class="row" data-when="spec"><label>Rounds</label><select id="specRounds"><option value="site">Bomb plant (site rounds)</option><option value="duel">Duel setups</option><option value="aim">Aim calibration (1 bot, targets)</option><option value="ai">AI duel (trained, lane)</option></select></div>
-        <div class="row" data-when="spec-site"><label>Map</label><select id="specMap"><option value="basin">Basin (one open site)</option><option value="quarry">Quarry (A and B)</option></select></div>
-        <div class="row" data-when="spec-site"><label>Bots per side</label><select id="specTeam"><option value="1">1 v 1</option><option value="2">2 v 2</option><option value="3">3 v 3</option><option value="4">4 v 4</option><option value="5">5 v 5</option></select></div>
-        <div class="row" data-when="spec-site-2"><label>Site</label><select id="specSite"><option value="random">Random</option><option value="A">A</option><option value="B">B</option></select></div>
+        <p class="note desc" data-when="duel">Rounds against a bot that peeks you or holds an angle.</p>
+        <p class="note desc" data-when="spray">Spray at a wall and read your pattern. <kbd>R</kbd> clears the wall.</p>
+        <p class="note desc" data-when="strafe">Strafing dummies. Every shot is graded: were you stopped when you fired?</p>
+        <p class="note desc" data-when="online">Send your friends the link. 2 to 8 players, last one alive wins the round.</p>
+        <p class="note desc" data-when="spec">Watch bots play. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> switch cameras, <kbd>B</kbd> tunes the bots live.</p>
+
+        <div class="row" data-when="duel spray strafe online"><label>Weapon</label><select id="weapon"><option value="rifle">AK-47</option><option value="rifle2">M4A4</option></select></div>
+
         <div class="row" data-when="duel spec-duel"><label>Map</label><select id="map"></select></div>
-        <div class="row" data-when="duel spec-duel"><label>Setup</label><select id="setup"></select></div>
-        <div class="row" data-when="duel"><label>Bot behaviour</label>
+        <div class="row" data-when="duel spec-duel"><label>Spot</label><select id="setup"></select></div>
+        <div class="row" data-when="duel"><label>Bot</label>
           <select id="botRole">
-            <option value="mix">Mix</option><option value="peek">Bot peeks you</option>
-            <option value="hold">Bot holds, you peek</option><option value="jiggle">Bot jiggle-peeks</option>
+            <option value="mix">Mix it up</option><option value="peek">Peeks you</option>
+            <option value="hold">Holds, you peek</option><option value="jiggle">Jiggle-peeks</option>
           </select></div>
-        <div class="row" data-when="duel"><label>Bot skill</label>
+        <div class="row" data-when="duel"><label>Difficulty</label>
           <select id="botPreset">
             <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
             <option value="pro">Pro</option><option value="custom">Custom</option>
           </select></div>
-        <div id="bot-sliders" data-when="duel"></div>
+        <details class="more" data-when="duel"><summary>Fine-tune the bot</summary><div id="bot-sliders"></div></details>
+
+        <div class="row" data-when="spec"><label>Watch</label><select id="specRounds"><option value="site">Bomb plant (site rounds)</option><option value="duel">Duel setups</option><option value="aim">Aim calibration (1 bot, targets)</option><option value="ai">Trained AI duel</option></select></div>
+        <div class="row" data-when="spec-site"><label>Map</label><select id="specMap"><option value="basin">Basin (one open site)</option><option value="quarry">Quarry (A and B)</option></select></div>
+        <div class="row" data-when="spec-site"><label>Bots per side</label><select id="specTeam"><option value="1">1 v 1</option><option value="2">2 v 2</option><option value="3">3 v 3</option><option value="4">4 v 4</option><option value="5">5 v 5</option></select></div>
+        <div class="row" data-when="spec-site-2"><label>Site</label><select id="specSite"><option value="random">Random</option><option value="A">A</option><option value="B">B</option></select></div>
         <div class="row" data-when="spec-ai"><label>Champion plays</label><select id="aiOpp"><option value="script">the scripted bot</option><option value="stand">the scripted bot that stands</option><option value="strafe">the scripted bot that strafes wide</option><option value="adad">the simple ADAD bot</option><option value="self">itself</option><option value="hof">an older champion</option></select></div>
         <div class="row" data-when="spec-site spec-duel spec-aim"><label id="specA-label">Blue bot (M4A4)</label><select id="specA"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
         <div class="row" data-when="spec-site spec-duel"><label id="specB-label">Orange bot (AK-47)</label><select id="specB"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
-        <p class="note" data-when="spec-site spec-duel spec-aim">Tune each bot slider by slider while watching: press <kbd>B</kbd> in spectate.</p>
+        <p class="note" data-when="spec-ai">Train the AI in the <a href="#" class="go-tab" data-tab="labs">AI labs</a> tab.</p>
+
         <div data-when="online">
           <div class="row"><label>Your name</label><input id="on-name" type="text" maxlength="16" placeholder="Player" autocomplete="off" /></div>
-          <div class="row"><label>Room <small>(friends use the same code)</small></label><input id="on-room" type="text" maxlength="12" autocomplete="off" spellcheck="false" /></div>
-          <div class="row"><label>Map <small>(the host's choice counts)</small></label><select id="on-map"></select></div>
-          <div class="row"><label>Invite link</label><button id="on-copy" type="button">Copy link</button></div>
-          <div id="on-link"></div>
-          <p class="note" id="on-hint"></p>
+          <div class="row"><label>Room code</label><input id="on-room" type="text" maxlength="12" autocomplete="off" spellcheck="false" /></div>
+          <div class="row"><label>Invite friends</label><button id="on-copy" type="button">Copy link</button></div>
           <p class="note" id="on-status" role="status"></p>
-          <button id="on-leave" type="button" class="hidden">Leave room</button>
+          <details class="more"><summary>More online options</summary>
+            <div class="row"><label>Map <small>(the host's choice counts)</small></label><select id="on-map"></select></div>
+            <div id="on-link"></div>
+            <p class="note" id="on-hint"></p>
+            <button id="on-leave" type="button" class="hidden">Leave room</button>
+          </details>
         </div>
-        <p class="note" data-when="spray">Spray at the wall; <kbd>R</kbd> clears it. The spray guide is under You.</p>
-        <p class="note" data-when="strafe">Strafing dummies: stop before you shoot, every shot is graded.</p>
       </section>
 
-      <section>
-        <h2>You</h2>
-        <div class="row"><label>Primary</label><select id="weapon"><option value="rifle">AK-47</option><option value="rifle2">M4A4</option></select></div>
-        <div class="row"><label>Sensitivity <small>(same as in-game)</small></label><input id="sens" type="number" step="0.01" min="0.05" max="20" /></div>
-        <div class="row"><label>Volume</label><input id="volume" type="range" min="0" max="1" step="0.05" /></div>
-        <div class="row" id="fs-row"><label>Fullscreen <small>(captures Ctrl+W and other browser shortcuts while playing)</small></label><input id="fullscreen" type="checkbox" /></div>
-        <div class="row"><label>Speed meter</label><input id="showSpeed" type="checkbox" /></div>
-        <div class="row" data-when="duel spec online"><label>Bullet tracers</label><input id="showTracers" type="checkbox" /></div>
-        <div class="row" data-when="spray"><label>Spray guide</label><input id="showPattern" type="checkbox" /></div>
-        <h3>Crosshair</h3>
-        <div class="row"><label>Size</label><input id="ch-size" type="range" min="1" max="16" step="0.5" /></div>
-        <div class="row"><label>Gap</label><input id="ch-gap" type="range" min="-2" max="10" step="0.5" /></div>
-        <div class="row"><label>Thickness</label><input id="ch-thickness" type="range" min="0.5" max="4" step="0.5" /></div>
-        <div class="row"><label>Colour</label><input id="ch-color" type="color" /></div>
-        <div class="row"><label>Dot</label><input id="ch-dot" type="checkbox" /></div>
-        <div class="row"><label>Outline</label><input id="ch-outline" type="checkbox" /></div>
+      <div class="actions">
+        <button id="play" class="primary big">Play</button>
+        <button id="restart" title="Start this mode from scratch">Restart</button>
+      </div>
+    </div>
+
+    <!-- ============ SETTINGS ============ -->
+    <div class="tab hidden" id="tab-settings">
+      <div class="cols">
+        <section>
+          <h2>General</h2>
+          <div class="row"><label>Sensitivity <small>(same as in-game)</small></label><input id="sens" type="number" step="0.01" min="0.05" max="20" /></div>
+          <div class="row"><label>Volume</label><input id="volume" type="range" min="0" max="1" step="0.05" /></div>
+          <h3>On screen</h3>
+          <div class="row"><label>Speed meter</label><input id="showSpeed" type="checkbox" /></div>
+          <div class="row"><label>Bullet tracers</label><input id="showTracers" type="checkbox" /></div>
+          <div class="row"><label>Spray guide <small>(spray lab)</small></label><input id="showPattern" type="checkbox" /></div>
+        </section>
+        <section>
+          <h2>Crosshair</h2>
+          <div class="ch-preview"><div id="ch-demo"><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i><i class="d"></i></div></div>
+          <div class="row"><label>Size</label><input id="ch-size" type="range" min="1" max="16" step="0.5" /></div>
+          <div class="row"><label>Gap</label><input id="ch-gap" type="range" min="-2" max="10" step="0.5" /></div>
+          <div class="row"><label>Thickness</label><input id="ch-thickness" type="range" min="0.5" max="4" step="0.5" /></div>
+          <div class="row"><label>Colour</label><input id="ch-color" type="color" /></div>
+          <div class="row"><label>Dot</label><input id="ch-dot" type="checkbox" /></div>
+          <div class="row"><label>Outline</label><input id="ch-outline" type="checkbox" /></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ============ STATS ============ -->
+    <div class="tab hidden" id="tab-stats">
+      <section id="menu-stats"></section>
+      <p class="note stats-empty">No stats yet: play a few rounds.</p>
+      <div class="actions"><button id="reset-stats">Reset stats</button></div>
+    </div>
+
+    <!-- ============ AI LABS ============ -->
+    <div class="tab hidden" id="tab-labs">
+      <p class="note">Background training for the bots. Results are saved in this browser. To watch them, pick
+        <b>Spectate</b> in Play (<i>Trained AI duel</i> or <i>Bomb plant</i>).</p>
+      <section id="ailab">
+        <h2>AI duel training</h2>
+        <div class="lab-row">
+          <button id="ai-run" class="primary">Start training</button>
+          <span id="ai-status" class="note"></span>
+        </div>
+        <canvas id="ai-chart" width="720" height="170"></canvas>
+        <details class="more"><summary>Options and how it works</summary>
+          <p class="note">Two bots face each other on a straight lane, 5 to 40 m apart. Their aim is fixed; a small neural
+            network decides everything else 32 times a second: strafe, stop, walk, crouch, jump, head or chest, shoot. Each
+            generation, slightly changed copies of the champion play the same rounds, and the champion moves toward the
+            changes that did best. The chart shows its win rate against the scripted bot.</p>
+          <div class="lab-row">
+            <label>Method <select id="ai-method"></select></label>
+            <label>Train against <select id="ai-against"></select></label>
+          </div>
+          <div class="lab-row">
+            <button id="ai-export">Export JSON</button>
+            <button id="ai-import">Import JSON</button><input id="ai-file" type="file" accept=".json,application/json" hidden />
+            <button id="ai-reset">Start over</button>
+          </div>
+        </details>
+      </section>
+
+      <section id="lab">
+        <h2>Meta lab <small>(where to hold, how to attack)</small></h2>
+        <div class="lab-row">
+          <label>Map <select id="lab-map"><option value="basin">Basin</option><option value="quarry">Quarry</option></select></label>
+          <label id="lab-site-wrap">Site <select id="lab-site"><option value="random">A and B</option><option value="A">A</option><option value="B">B</option></select></label>
+          <button id="lab-run" class="primary">Run</button>
+        </div>
+        <progress id="lab-prog" value="0" max="1"></progress>
+        <div id="lab-status" class="note"></div>
+        <div id="lab-report"></div>
+        <details class="more"><summary>Options and how it works</summary>
+          <p class="note">Runs site rounds without drawing them. Bots pick hold spots and attack plans from what they have
+            learned so far, keep trying the uncertain ones, and every result updates the meta. Old results fade, so the
+            meta can shift. In spectate, <kbd>H</kbd> shows the learned spots and where fights happen.</p>
+          <div class="lab-row">
+            <label>Rounds <select id="lab-rounds"><option>200</option><option selected>1000</option><option>3000</option><option>10000</option></select></label>
+            <label>Bots <select id="lab-preset"><option value="medium">Medium</option><option value="hard" selected>Hard</option><option value="pro">Pro</option></select></label>
+          </div>
+          <div class="lab-row">
+            <button id="lab-export">Export JSON</button>
+            <button id="lab-import">Import JSON</button><input id="lab-file" type="file" accept=".json,application/json" hidden />
+            <button id="lab-reset">Reset learned meta</button>
+          </div>
+        </details>
       </section>
     </div>
 
-    <section class="actions">
-      <button id="play" class="primary">Play</button>
-      <button id="restart">Restart mode</button>
-      <button id="reset-stats">Reset stats</button>
-    </section>
-
-    <section id="ailab" data-when="spec-ai">
-      <h2>AI training <small>(evolution strategies, runs in the background)</small></h2>
-      <p class="note">Two bots face each other on a straight lane, 5 to 40 m apart. Their aim is fixed (your calibrated
-        settings); a small neural network with a little memory decides everything else 32 times a second: strafe, stop,
-        walk, crouch, jump, head or chest, shoot. Each generation, 48 slightly changed copies of the champion all play the
-        same rounds (scripted bots of 3 styles, the champion itself, past champions), and the champion moves toward the
-        changes that did best (wins, plus damage dealt minus taken). The chart shows its win rate against the scripted
-        bot. Training keeps going while you spectate. Saved in this browser.</p>
-      <div class="lab-row">
-        <label>Method <select id="ai-method"></select></label>
-        <label>Train against <select id="ai-against"></select></label>
-      </div>
-      <div class="lab-row">
-        <button id="ai-run" class="primary">Start training</button>
-        <span id="ai-status" class="note"></span>
-      </div>
-      <canvas id="ai-chart" width="720" height="170"></canvas>
-      <div class="lab-row">
-        <button id="ai-export">Export JSON</button>
-        <button id="ai-import">Import JSON</button><input id="ai-file" type="file" accept=".json,application/json" hidden />
-        <button id="ai-reset">Start over</button>
-      </div>
-    </section>
-
-    <section id="lab" data-when="spec-site spec-duel">
-      <h2>Meta lab <small>(site rounds, learned in the background)</small></h2>
-      <p class="note">Runs site rounds without drawing them. Both bots pick hold spots and attack plans from what they have
-        learned so far (Thompson sampling: they keep trying the uncertain ones), and every result updates the meta.
-        Old results fade (×0.998 per round), so the meta can shift. Saved in this browser. In spectate, <kbd>H</kbd>
-        shows the learned spots and where fights happen.</p>
-      <div class="lab-row">
-        <label>Map <select id="lab-map"><option value="basin">Basin</option><option value="quarry">Quarry</option></select></label>
-        <label id="lab-site-wrap">Site <select id="lab-site"><option value="random">A and B</option><option value="A">A</option><option value="B">B</option></select></label>
-        <label>Rounds <select id="lab-rounds"><option>200</option><option selected>1000</option><option>3000</option><option>10000</option></select></label>
-        <label>Bots <select id="lab-preset"><option value="medium">Medium</option><option value="hard" selected>Hard</option><option value="pro">Pro</option></select></label>
-        <button id="lab-run" class="primary">Run</button>
-      </div>
-      <progress id="lab-prog" value="0" max="1"></progress>
-      <div id="lab-status" class="note"></div>
-      <div id="lab-report"></div>
-      <div class="lab-row">
-        <button id="lab-export">Export JSON</button>
-        <button id="lab-import">Import JSON</button><input id="lab-file" type="file" accept=".json,application/json" hidden />
-        <button id="lab-reset">Reset learned meta</button>
-      </div>
-    </section>
-
-    <section id="menu-stats"></section>
-
-    <section class="help">
-      <h2>Controls</h2>
-      <p><kbd>WASD</kbd> move · <kbd>Shift</kbd> walk · <kbd>C</kbd>/<kbd>Ctrl</kbd> crouch · <kbd>Space</kbd> jump · <kbd>Mouse1</kbd> fire · <kbd>Mouse2</kbd> stab (knife) ·
-        <kbd>R</kbd> reload (spray lab: clear wall) · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>Q</kbd> weapons · <kbd>V</kbd> knife (toggle) · <kbd>Tab</kbd> stats · <kbd>Esc</kbd> menu</p>
-      <p><b>Spectate:</b> <kbd>1</kbd>/<kbd>2</kbd> blue / orange POV · <kbd>3</kbd> free camera (<kbd>WASD</kbd>, <kbd>Space</kbd>/<kbd>Ctrl</kbd> up/down, <kbd>Shift</kbd> fast) · <kbd>Mouse1</kbd> / <kbd>Mouse2</kbd> next / previous camera · <kbd>T</kbd> slow motion · <kbd>B</kbd> bot tuning sliders · free camera: <kbd>X</kbd> x-ray, <kbd>L</kbd> aim lines, <kbd>N</kbd> nav grid, <kbd>H</kbd> heat maps, <kbd>K</kbd> a bot's threat map (site rounds)</p>
-      <p class="note">Crouch + forward is <kbd>Ctrl</kbd>+<kbd>W</kbd>, which browsers normally use to close the tab. With
-        <b>Fullscreen</b> on (Chrome / Edge) the game goes fullscreen and captures those shortcuts while you play; <kbd>Esc</kbd>
-        brings the menu, the window and its shortcuts back. In other browsers, or with Fullscreen off, crouch with <kbd>C</kbd>.</p>
-      <p class="note">Bullets fly above the crosshair while spraying (only part of the recoil moves your view), so pull down to compensate.
-        Stop moving before you shoot: the speed meter turns green once you're slow enough to be accurate.</p>
-    </section>
+    <!-- ============ CONTROLS ============ -->
+    <div class="tab hidden" id="tab-help">
+      <section class="help">
+        <h2>Playing</h2>
+        <p><kbd>WASD</kbd> move · <kbd>Shift</kbd> walk · <kbd>C</kbd>/<kbd>Ctrl</kbd> crouch · <kbd>Space</kbd> jump · <kbd>Mouse1</kbd> fire · <kbd>Mouse2</kbd> stab (knife)<br />
+          <kbd>R</kbd> reload · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>Q</kbd> weapons · <kbd>V</kbd> knife · <kbd>Tab</kbd> stats · <kbd>Esc</kbd> menu</p>
+        <p class="note">Ctrl+W (crouch + forward) is also the browser's close-tab shortcut. While you play, the browser asks
+          before leaving: choose <b>Stay</b> / <b>Cancel</b> and click back in. Crouching with <kbd>C</kbd> avoids it.</p>
+        <p class="note">Bullets fly above the crosshair while spraying, so pull down. Stop before you shoot: the speed meter
+          turns green once you're slow enough to be accurate.</p>
+      </section>
+      <section class="help">
+        <h2>Spectating</h2>
+        <p><kbd>1</kbd>/<kbd>2</kbd> blue / orange view · <kbd>3</kbd> free camera (<kbd>WASD</kbd>, <kbd>Space</kbd>/<kbd>Ctrl</kbd> up/down, <kbd>Shift</kbd> fast)<br />
+          <kbd>Mouse1</kbd>/<kbd>Mouse2</kbd> next / previous camera · <kbd>T</kbd> slow motion · <kbd>B</kbd> bot tuning</p>
+        <p class="note">Free camera extras: <kbd>X</kbd> x-ray · <kbd>L</kbd> aim lines · <kbd>N</kbd> nav grid · <kbd>H</kbd> heat maps · <kbd>K</kbd> a bot's threat map</p>
+      </section>
+    </div>
   </div>
 </div>
 

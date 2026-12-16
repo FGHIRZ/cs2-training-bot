@@ -9,7 +9,7 @@ python serve.py
 ```
 Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input when the browser supports it, so your in-game sensitivity carries over 1:1 (yaw 0.022).
 
-**Fullscreen / Ctrl+W:** in Chrome and Edge the game goes fullscreen on Play and enables the Keyboard Lock API, so the browser's own shortcuts (Ctrl+W while crouching with Ctrl and moving forward, Ctrl+T, Ctrl+N...) reach the game instead of closing the tab; `Esc` opens the menu and leaves fullscreen, giving the shortcuts and window back. Turn it off with **You → Fullscreen** (a checkbox that is hidden in browsers without Keyboard Lock — use `C` to crouch there, since pages cannot cancel Ctrl+W).
+**Ctrl+W:** crouching with Ctrl while moving forward presses the browser's close-tab shortcut, which a web page can't block. While you play, the page asks the browser to confirm leaving instead, so choose **Stay** / **Cancel** and click back into the game. Crouching with `C` avoids it entirely.
 
 ### CS2 parity (FOV, speeds, crouch)
 

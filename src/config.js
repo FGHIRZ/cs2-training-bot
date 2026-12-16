@@ -237,7 +237,6 @@ export const AI_SCRIPTED = {
 export const DEFAULT_SETTINGS = {
   sens: 1.5,
   volume: 0.5,
-  fullscreen: true, // Chromium: fullscreen + Keyboard Lock while playing, so Ctrl+W (crouch+forward) doesn't close the tab
   weapon: 'rifle',
   mode: 'duel',
   onlineName: '', // online play: the name friends see

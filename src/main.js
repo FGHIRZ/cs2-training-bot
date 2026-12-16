@@ -205,27 +205,15 @@ class Game {
   _ptrLock() {
     try { const q = this.canvas.requestPointerLock(); q?.catch?.(() => {}); } catch { /* pointer lock refused (e.g. embedded browser) */ }
   }
-  // Fullscreen + Keyboard Lock (Chromium only): in fullscreen the page can capture the browser's own shortcuts, so
-  // holding Ctrl (crouch) + W (forward) no longer closes the tab. The lock ends when fullscreen ends (Esc -> menu).
+  // Ctrl (crouch) + W (forward) is the browser's close-tab shortcut, and a normal page can't cancel it. While you play,
+  // the page asks the browser to confirm leaving instead (beforeunload), so the tab stays open: pick "Stay"/"Cancel".
   lockKeys() {
-    this.wantKeys = false;
-    const kb = navigator.keyboard;
-    if (!kb?.lock || !this.settings.fullscreen || !document.documentElement.requestFullscreen) return;
-    this.wantKeys = true;
-    const go = () => { if (this.wantKeys) kb.lock().catch(() => {}); };
-    if (document.fullscreenElement) go();
-    else {
-      try {
-        const r = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-        if (r && r.then) r.then(go, () => {});
-      } catch { /* fullscreen refused */ }
-    }
+    this.guardClose = true;
+    if (this._guard) return;
+    this._guard = (e) => { if (this.guardClose) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', this._guard);
   }
-  releaseKeys() {
-    this.wantKeys = false;
-    try { navigator.keyboard?.unlock?.(); } catch { /* not supported */ }
-    if (document.fullscreenElement) { try { document.exitFullscreen?.()?.catch?.(() => {}); } catch { /* ignore */ } }
-  }
+  releaseKeys() { this.guardClose = false; }
 
   // ---------------------------------------------------------------- online
   joinRoom() {
