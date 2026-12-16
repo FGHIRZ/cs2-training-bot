@@ -104,6 +104,7 @@ export const WEAPONS = {
     id: 'knife', name: 'Knife', slot: 3, melee: true, automatic: false,
     damage: 50, armorPen: 0.85, rangeMod: 1, hsMult: 4,
     fireInterval: 0.4, mag: 0, reserve: 0, reloadTime: 0, maxSpeed: 250, spread: 0,
+    deployTime: 1.0, // m_flDeployDuration / draw_knife viewmodel clip length (attack blocked until drawn)
     inacc: { stand: 0, crouch: 0, move: 0, fire: 0, jump: 0, jumpInitial: 0, jumpApex: 0, land: 0, ladder: 0, reload: 0 },
     recovery: { stand: 1, crouch: 1, standFinal: 1, crouchFinal: 1, transition: [0, 0] },
     // CKnife::SwingOrStab (CS:GO / CS2):

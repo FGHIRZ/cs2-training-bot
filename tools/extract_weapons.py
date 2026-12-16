@@ -1,14 +1,16 @@
-"""Extract the default AK-47, M4A4 and knife skins (world models, textures) from your CS2 install into
-src/assets/weapons/, for the first-person viewmodel and the guns the agents hold.
+"""Extract the default AK-47, M4A4 and knife skins (world models, textures) and the knife first-person viewmodel
+skeleton + clips (src/assets/weapons/knife/vm.json, vm.bin) from your CS2 install into src/assets/weapons/, for the
+first-person viewmodel and the weapons the agents hold.
 
     python tools/extract_weapons.py [--cs2 "<CS2>/game/csgo/pak01_dir.vpk"] [--out src/assets/weapons]
 
-The extracted meshes are put in the weapon-bone frame of the agents' `wpn` bone (barrel along +X, z up), so the
-simulator can hang them straight on that bone. Needs Pillow and numpy (shared with extract_agents.py).
+The extracted meshes are put in the weapon-bone frame of the agents' `wpn` bone (barrel / blade along +X, z up), so
+the simulator can hang them straight on that bone. Needs Pillow and numpy (shared with extract_agents.py).
 """
 import os, sys, json, argparse, re, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cs2res, meshopt, vtex
+from nmclip import frames as nm_frames
 try:
     import numpy as np
     from PIL import Image
@@ -235,6 +237,47 @@ def extract_weapon(V, wid, res_path, name, outdir, cache):
     print('%s: %d streams, %d primitives, bounds %s..%s, muzzle %s, %.0f KB bin, %.1fs' % (wid, len(streams), len(prims), mn, mx, muzzle, len(out) / 1024.0, time.time() - t0))
 
 
+# CS2 first-person (viewmodel) skeleton + knife viewmodel clips: these are what place the arms and knife in view
+# space (camera at the eye, x forward, y left, z up, viewmodel_fov 60) and animate idle / draw / slash / stab.
+VM_SKELETON = 'animation/skeletons/characters/viewmodel.vnmskel_c'
+VM_CLIP_DIR = 'animation/anims/viewmodel/knife/_default_knife/'
+VM_CLIPS = {
+    'idle_knife': True,  # loop
+    'draw_knife': False,
+    'light_miss1_knife': False, 'light_miss2_knife': False,
+    'light_hit1_knife': False, 'light_hit2_knife': False,
+    'light_backstab_knife': False, 'light_backstab2_knife': False,
+    'heavy_miss1_knife': False, 'heavy_hit1_knife': False, 'heavy_backstab_knife': False,
+}
+
+
+def extract_knife_vm(V, outdir):
+    sk = cs2res.resource_kv3(V.get(VM_SKELETON))
+    names = sk['m_boneIDs']; parents = list(sk['m_parentIndices']); refs = sk['m_parentSpaceReferencePose']
+    pos = [list(map(float, r[:3])) for r in refs]       # parent-space reference pose: xyz, pad/scale, quat xyzw
+    rot = [list(map(float, r[4:8])) for r in refs]
+    blob = bytearray(); clips = {}
+    for cname, loop in VM_CLIPS.items():
+        D = cs2res.resource_kv3(V.get(VM_CLIP_DIR + cname + '.vnmclip_c'))
+        data = D['m_compressedPoseData'].get('_blob_hex', '')
+        F, bad = nm_frames(D, bytes.fromhex(data))
+        assert bad == 0 and len(F) == D['m_nNumFrames'], (cname, bad, len(F))
+        assert len(F[0]) == len(names), (cname, len(F[0]), len(names))
+        offset = len(blob)
+        arr = np.zeros((len(F), len(names), 7), dtype=np.float32)
+        for fi, pose in enumerate(F):
+            for bi, (p, q) in enumerate(pose):
+                arr[fi, bi, 0:3] = p; arr[fi, bi, 3:7] = q
+        blob += arr.tobytes()
+        clips[cname] = {'frames': len(F), 'offset': offset, 'duration': round(float(D['m_flDuration']), 4), 'loop': loop}
+        print('  vm clip %-22s %2d frames  %.3f s  %d bones' % (cname, len(F), D['m_flDuration'], len(names)))
+    meta = {'skeleton': {'names': names, 'parents': parents, 'pos': pos, 'rot': rot}, 'clips': clips}
+    os.makedirs(os.path.join(outdir, 'knife'), exist_ok=True)
+    json.dump(meta, open(os.path.join(outdir, 'knife', 'vm.json'), 'w'), separators=(',', ':'))
+    open(os.path.join(outdir, 'knife', 'vm.bin'), 'wb').write(bytes(blob))
+    print('knife viewmodel: %d clips, %d frames, %d bones, %.1f KB' % (len(clips), sum(c['frames'] for c in clips.values()), len(names), len(blob) / 1024.0))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cs2', default=cs2res.DEFAULT_CS2)
@@ -247,6 +290,8 @@ def main():
     for wid in a.weapons:
         res_path, name = WEAPONS[wid]
         extract_weapon(V, wid, res_path, name, a.out, cache)
+    if 'knife' in a.weapons or os.path.exists(os.path.join(a.out, 'knife')):
+        extract_knife_vm(V, a.out)
     json.dump({'weapons': {wid: wid + '/model.json' for wid in WEAPONS if os.path.exists(os.path.join(a.out, wid, 'model.json'))}}, open(os.path.join(a.out, 'index.json'), 'w'), indent=1)
 
 

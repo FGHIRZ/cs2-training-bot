@@ -44,7 +44,9 @@ def parse_bytes(src, data_off, data_len):
         sizes = struct.unpack_from('<%dH' % (tail//2), b2, len(b2)-tail)
         q = start + c1 + c2; out = bytearray()
         for cs in sizes:
-            chunk, _ = lz4_block(d[q:q+cs]); out += chunk; q += cs
+            # large blobs are split into several LZ4 blocks of one stream: the later blocks back-reference the
+            # output of the earlier ones, so keep appending into the same output buffer
+            lz4_block(d[q:q+cs], out=out); q += cs
         blobdata = bytes(out)
     blobpos = [0]
     blobs = S(blobsz, 0, nblk)
