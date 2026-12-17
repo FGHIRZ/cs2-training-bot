@@ -1,5 +1,7 @@
 // Hold an angle (defend).
 //   goto      run to the chosen spot, checking angles on the way (pre-aims what the threat map says)
+//   corner    the spot is in the open (no cover a step away): walk to the nearest corner that still sees its
+//             angle (movement.js cornerSpot) and hold from there
 //   hold      stand still on the spot; crosshair on the best pre-aim spot (bot/knowledge.js aimSpot: where the
 //             most threat would appear), now and then switching to the second-best angle for a moment
 //   fallback  after a fight, hurt below fallbackHp: run to the nearest spot the enemy (as believed) can't see,
@@ -9,6 +11,9 @@
 import * as THREE from '../../three.js';
 import { NavFollower } from '../../nav/follow.js';
 import { pickSoft } from './site.js';
+import { cornerSpot } from '../movement.js';
+
+const MOVE_WALK = 0.52; // shift-walk to the corner (silent, it's in position already)
 
 export class HoldBehavior {
   constructor(bot, ctx, opts = {}) {
@@ -28,7 +33,7 @@ export class HoldBehavior {
   }
 
   goTo(spot) {
-    this.spot = spot; this.state = 'goto';
+    this.spot = spot; this.state = 'goto'; this.cornerChecked = false;
     this.excluded.add(spot.k);
     if (!this.follow.plan(this.bot.body, spot.node)) this.state = 'hold';
     this.bot.navPath = this.follow.points;
@@ -52,6 +57,16 @@ export class HoldBehavior {
           this.goTo(this.chooseSpot(enemy)); // re-hold somewhere else
         } else { this.state = 'hold'; bot.navPath = null; }
       }
+    }
+    if (this.state === 'hold' && !this.cornerChecked && this.aimK >= 0) {
+      this.cornerChecked = true;
+      const c = cornerSpot(bot, this.aim, bot.body.pos.clone());
+      if (c && c.distanceTo(bot.body.pos) > 10) { this.corner = c; this.state = 'corner'; }
+    }
+    if (this.state === 'corner') {
+      const dx = this.corner.x - bot.body.pos.x, dz = this.corner.z - bot.body.pos.z, d = Math.hypot(dx, dz);
+      if (d < 8) this.state = 'hold';
+      else move = { wx: dx / d, wz: dz / d, speed: speed * MOVE_WALK * (d < 40 ? Math.max(0.3, d / 40) : 1) };
     }
     this.updateAim(bot, now, know);
     return { move, aim: this.aimK >= 0 ? this.aim : null };
@@ -101,6 +116,6 @@ export class HoldBehavior {
   }
 
   describe() {
-    return { goto: 'moving to its spot', hold: 'holding', fallback: 'falling back' }[this.state];
+    return { goto: 'moving to its spot', corner: 'moving to a corner', hold: 'holding', fallback: 'falling back' }[this.state];
   }
 }

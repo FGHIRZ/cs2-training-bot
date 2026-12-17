@@ -65,7 +65,7 @@ export class NavGrid {
           this.cells[iz * this.nx + ix].push(id);
         }
         y = h.box.min.y - 0.01; // continue below the box we hit
-        if (y < -32) break;
+        if (y < -1024) break;
       }
     }
     this.x = Float32Array.from(xs); this.y = Float32Array.from(ys); this.z = Float32Array.from(zs);

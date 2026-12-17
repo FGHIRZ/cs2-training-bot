@@ -22,6 +22,9 @@ const COMPLEXITY_TAU = 0.15; // seconds; smooths the complexity score so it does
 //    (human visual/motor latency) and extrapolate it (anticipation),
 //  - a 0..1 "movement complexity" score: how hard the target is to predict right now.
 // key body points recorded for each sample, bottom to top (+ shoulders)
+// limb capsules (hitboxes.js CAPSULES order) whose ends count for the exposure lead: upper arms, hands, upper legs,
+// ankles
+const EDGE_CAPS = [15, 17, 13, 14, 7, 8, 11, 12];
 export const KEY_POINTS = ['feet', 'shins', 'pelvis', 'stomach', 'chest', 'head', 'shoulderL', 'shoulderR'];
 
 export class Perception {
@@ -41,10 +44,18 @@ export class Perception {
     const bot = this.bot, a = anglesTo(bot.eyePos(), pt);
     return Math.abs(angleDiff(a.yaw, bot.yaw)) <= VIEW_H && Math.abs(a.pitch - bot.pitch) <= VIEW_V;
   }
+  // Exposure lead (docs/GAME_THEORY.md law 2): a body shows before its eyes can see. Shoulders, arms, hands and legs
+  // stick out ahead of the eye, so whoever is nearer the corner is seen first: it counts as seen when its head or
+  // chest is visible, or the end of any limb capsule (EDGE_CAPS: arms, hands, legs, feet). research/ experiments can
+  // turn it off with bot.lab.seeAny = false.
   canSee(target) {
-    const bot = this.bot, eye = bot.eyePos();
+    const bot = this.bot, eye = bot.eyePos(), w = bot.game.world;
     for (const pt of [target.headPos(), target.chestPos()])
-      if (this.inView(pt) && bot.game.world.los(eye, pt)) return true;
+      if (this.inView(pt) && w.los(eye, pt)) return true;
+    if (bot.lab?.seeAny === false || !target.hitRig) return false;
+    const caps = target.hitRig().caps;
+    for (const i of EDGE_CAPS) for (const pt of [caps[i].a, caps[i].b])
+      if (this.inView(pt) && w.los(eye, pt)) return true;
     return false;
   }
 

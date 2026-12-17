@@ -29,13 +29,17 @@ const BOT_SLIDERS = [
   ['sprayScaleErr', 'Over / under-pull', 0, 0.5, 0.01, '%'],
   ['sprayNoiseDeg', 'Spray hand noise', 0, 1.5, 0.05, '°'],
   ['sprayLag', 'Pull lag', 0, 2, 0.1, ' bullets'],
-  ['burstMin', 'Burst min', 1, 10, 1, ''],
-  ['burstMax', 'Burst max', 1, 30, 1, ''],
+  ['#', 'Firing (far: tap · mid: burst · close: spray)'],
+  ['tapTimingErr', 'Tap timing error', 0, 1, 0.01, '%'],
+  ['burstMin', 'Mid-range burst min', 1, 10, 1, ''],
+  ['burstMax', 'Mid-range burst max', 1, 30, 1, ''],
   ['#', 'Movement in a fight'],
   ['combatStrafe', 'Strafes (ADAD) in fights', 0, 1, 0.05, '%'],
   ['strafeMinMs', 'Shortest strafe', 40, 800, 10, 'ms'],
   ['strafeMaxMs', 'Longest strafe', 60, 1500, 10, 'ms'],
   ['strafeRange', 'Strafe distance from spot', 20, 300, 5, 'u'],
+  ['#', 'Game sense'],
+  ['doctrine', 'Plays the doctrine (fights, holds, peeks)', 0, 1, 0.05, '%'],
   ['#', 'Map play (site rounds)'],
   ['clearPace', 'Clearing pace (low = slow, careful)', 0, 1, 0.05, '%'],
   ['peekStyle', 'Wide swings at corners', 0, 1, 0.05, '%'],
@@ -154,7 +158,7 @@ export function initMenu(game) {
   const showForMode = () => {
     const tags = new Set([s.mode]);
     if (s.mode === 'spec') {
-      tags.add({ site: 'spec-site', aim: 'spec-aim' }[s.specRounds] || 'spec-duel');
+      tags.add({ site: 'spec-site', aim: 'spec-aim', lane: 'spec-lane' }[s.specRounds] || 'spec-duel');
       if (s.specRounds === 'site' && Object.keys(MAPS[s.specMap]?.sites || {}).length > 1) tags.add('spec-site-2');
     }
     for (const el of document.querySelectorAll('#menu [data-when]'))
@@ -190,6 +194,7 @@ export function initMenu(game) {
   bind('specB', 'specB');
   bind('specRounds', 'specRounds', s, v => v, 'value', () => showForMode());
   bind('specSite', 'specSite');
+  bind('specRange', 'specRange');
   bind('specTeam', 'specTeam', s, v => +v);
   bind('specMap', 'specMap', s, v => v, 'value', () => showForMode());
   showForMode();

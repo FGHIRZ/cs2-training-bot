@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duel theory v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Inter:wght@400;600&display=swap">
+<style>
+:root{
+  --bg:#0d1114; --bg2:#121820; --panel:#18202a; --line:#2a3542;
+  --ink:#eef2f5; --muted:#9fb0bf; --faint:#667788;
+  --me:#4fc3f7; --them:#ff9a3c; --good:#5be0a0; --bad:#ff6b6b; --warn:#ffd166; --vio:#9d8cff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1.55 Inter,system-ui,sans-serif}
+main{height:100vh;overflow-y:auto;scroll-snap-type:y mandatory;scroll-behavior:smooth}
+section{min-height:100vh;scroll-snap-align:start;padding:64px max(48px,7vw) 72px;display:flex;flex-direction:column;justify-content:center;position:relative}
+section:nth-child(even){background:var(--bg2)}
+h1,h2,h3{font-family:'Space Grotesk',system-ui,sans-serif;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(48px,7vw,96px);line-height:1}
+h2{font-size:clamp(30px,3.4vw,50px);line-height:1.1;margin-bottom:12px}
+h3{font-size:21px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:66ch;color:var(--muted)}
+p b,li b,td b{color:var(--ink)}
+.eyebrow{font:600 14px 'Space Grotesk';letter-spacing:.14em;text-transform:uppercase;color:var(--them);margin-bottom:14px}
+.lead{font-size:22px;max-width:58ch}
+.row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;flex:1;min-width:220px}
+.card p{font-size:16px;margin:0}
+.card ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:16px}
+.tag{display:inline-block;font:600 13px 'Space Grotesk';letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:999px;margin-bottom:10px}
+.big{font:700 clamp(40px,5vw,72px)/1 'Space Grotesk'}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.formula{font:600 clamp(24px,2.8vw,38px) 'Space Grotesk';background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 24px;display:inline-block;margin:8px 0 20px}
+.formula span{padding:2px 10px;border-radius:8px}
+table{border-collapse:collapse;font-size:16px}
+th,td{padding:9px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font:600 14px 'Space Grotesk';letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.W{color:var(--good);font-weight:600}.L{color:var(--bad);font-weight:600}.M{color:var(--warn);font-weight:600}
+label{font-size:15px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+input[type=range]{width:100%;accent-color:var(--them)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:flex-start}
+.seg button{background:transparent;color:var(--muted);border:0;padding:6px 12px;font:600 14px Inter;cursor:pointer}
+.seg button.on{background:var(--line);color:var(--ink)}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 20px;margin:14px 0}
+.verdict{font:700 26px 'Space Grotesk';margin-top:10px}
+.src{font-size:13px;color:var(--faint);margin-top:10px}
+.law{font:700 15px 'Space Grotesk';color:var(--bg);background:var(--them);border-radius:8px;padding:2px 10px;margin-right:10px}
+#bar{position:fixed;top:0;left:0;height:4px;background:var(--them);width:0;z-index:5;transition:width .2s}
+#dots{position:fixed;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:7px;z-index:5}
+#dots a{width:9px;height:9px;border-radius:50%;background:var(--line);display:block}
+#dots a.on{background:var(--them)}
+.hint{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);font-size:13px;color:var(--faint);z-index:5}
+.num{position:absolute;bottom:22px;left:max(48px,7vw);font:600 14px 'Space Grotesk';color:var(--faint)}
+.race{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+.lane{display:grid;grid-template-columns:90px 1fr 80px;align-items:center;gap:12px}
+.track{height:40px;background:var(--panel);border-radius:8px;display:flex;overflow:hidden}
+.seg2{height:100%;display:flex;align-items:center;justify-content:center;font-size:12px;color:#0d1114;font-weight:600;white-space:nowrap;overflow:hidden;transition:width .25s}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.laws{counter-reset:l;list-style:none;padding:0;margin:8px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:12px}
+.laws li{counter-increment:l;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px 14px 60px;position:relative;font-size:16px;color:var(--muted)}
+.laws li::before{content:counter(l);position:absolute;left:16px;top:10px;font:700 30px 'Space Grotesk';color:var(--them)}
+.chart{width:100%;max-width:980px}
+svg text{font-family:Inter,sans-serif}
+.heat td{text-align:center;font-weight:600;color:#0d1114;min-width:84px}
+.pill{display:inline-block;padding:5px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:14px;margin:3px;color:var(--ink);cursor:pointer}
+@media (max-width:800px){.lane{grid-template-columns:60px 1fr 64px}}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<nav id="dots"></nav>
+<div class="hint">↑ ↓ or scroll · numbers come from 140 000 simulated duels (research/RESULTS.md)</div>
+<main id="deck">
+
+<!-- 1 -->
+<section>
+  <div class="eyebrow">CS2 duel trainer · game theory v2 · tested</div>
+  <h1>A duel is a race.<br><span style="color:var(--them)">Now we know the odds.</span></h1>
+  <p class="lead" style="margin-top:28px">Whoever lands lethal damage first wins. Version 2 puts numbers on every lever: offline models of the CS2 weapon code, and ~140 000 duels between Hard bots in a controlled lab.</p>
+  <p>Seven laws come out of it, and a complete game style, <b>the doctrine</b>. It wins <b style="color:var(--good)">68.5%</b> of its duels against the current bots, and exactly 50/50 against itself.</p>
+</section>
+
+<!-- 2 laws -->
+<section>
+  <div class="eyebrow">The theory on one screen</div>
+  <h2>Seven laws</h2>
+  <ol class="laws">
+    <li><b>Contact on your crosshair.</b> Placement is binary: on the head, or pay ~200 ms.</li>
+    <li><b>Far from the corner, fast past it.</b> Whoever is nearer the corner shows first.</li>
+    <li><b>Aim where they will be.</b> Lead the hold by their movement during your reaction.</li>
+    <li><b>Desync.</b> Move your head the instant they commit; be accurate when their information is stale.</li>
+    <li><b>Shoot in the rhythm your accuracy allows.</b> Spray close, bursts mid, quick singles far. Never full-reset taps.</li>
+    <li><b>Commit or leave before contact.</b> Turning away mid-race loses more than fighting.</li>
+    <li><b>Be unreadable.</b> Bait their crosshair, appear elsewhere, mix your approaches.</li>
+  </ol>
+</section>
+
+<!-- 3 race formula -->
+<section>
+  <div class="eyebrow">The race</div>
+  <h2>Five terms, and one of them is a step</h2>
+  <div class="formula">T = <span style="background:#ffd16633">detect</span> + <span style="background:#9d8cff33">react</span> + <span style="background:#4fc3f733">correct</span> + <span style="background:#5be0a033">stop</span> + <span style="background:#ff6b6b33">deliver</span></div>
+  <div class="row">
+    <div class="card"><span class="tag" style="background:#ffd16633;color:#ffd166">detect</span><p>±60–130 ms from the <b>exposure lead</b>: whoever is nearer the corner shows first.</p></div>
+    <div class="card"><span class="tag" style="background:#9d8cff33;color:#c4b9ff">react</span><p>250 ms (Hard). Shorter when <b>primed</b>: the mover picks the moment.</p></div>
+    <div class="card"><span class="tag" style="background:#4fc3f733;color:#4fc3f7">correct</span><p><b>0 ms if already on the head, ~200 ms otherwise.</b> 2° off costs about as much as 30°.</p></div>
+    <div class="card"><span class="tag" style="background:#5be0a033;color:#5be0a0">stop</span><p>A counter-strafe takes 100–120 ms. Zero if still; skip it under ~7 m.</p></div>
+    <div class="card"><span class="tag" style="background:#ff6b6b33;color:#ff8f8f">deliver</span><p>Bullets × hit chance. At 30 m even a perfect AK first bullet hits the head only 56% of the time.</p></div>
+  </div>
+  <p style="margin-top:18px"><b>Two regimes:</b> close and mid range is a <b>speed game</b> (100 ms ahead → 72% at 20 m); long range is an <b>accuracy game</b> (100 ms ahead → only 56% at 35 m).</p>
+</section>
+
+<!-- 4 race sim -->
+<section>
+  <div class="eyebrow">Try it</div>
+  <h2>Race two players</h2>
+  <p>Hard-bot numbers with v2's step-shaped correction cost. Set each side and see who wins.</p>
+  <div class="row" style="gap:40px">
+    <div style="flex:1;min-width:300px"><h3 style="color:var(--me)">You</h3><div class="controls" id="ctlA"></div></div>
+    <div style="flex:1;min-width:300px"><h3 style="color:var(--them)">Enemy</h3><div class="controls" id="ctlB"></div></div>
+  </div>
+  <div class="race">
+    <div class="lane"><b style="color:var(--me)">You</b><div class="track" id="trA"></div><span class="mono" id="tA"></span></div>
+    <div class="lane"><b style="color:var(--them)">Enemy</b><div class="track" id="trB"></div><span class="mono" id="tB"></span></div>
+  </div>
+  <div class="legend" style="margin-top:10px"><span><i style="background:#ffd166"></i>detect</span><span><i style="background:#9d8cff"></i>react</span><span><i style="background:#4fc3f7"></i>correct</span><span><i style="background:#5be0a0"></i>stop</span><span><i style="background:#ff6b6b"></i>deliver</span></div>
+  <div class="verdict" id="verdict"></div>
+</section>
+
+<!-- 5 exchange rates -->
+<section>
+  <div class="eyebrow">What is worth what</div>
+  <h2>The exchange rates</h2>
+  <p>Win-rate swing of each lever, measured in the lab (percentage points).</p>
+  <svg class="chart" id="xr" viewBox="0 0 980 470" aria-label="Bar chart of the measured value of each lever"></svg>
+  <div class="src">R§4, R§6, R§7, R§9 in research/RESULTS.md</div>
+</section>
+
+<!-- 6 law 1 -->
+<section>
+  <div class="eyebrow"><span class="law">Law 1</span>Contact on your crosshair</div>
+  <h2>Placement is binary</h2>
+  <div class="row" style="align-items:center;gap:36px">
+    <div style="flex:1.3;min-width:340px"><svg class="chart" id="plc" viewBox="0 0 640 360" aria-label="Win rate against crosshair offset"></svg></div>
+    <div style="flex:1;min-width:280px">
+      <p>Both see each other at once. One crosshair is exactly on the head, the other is e° off.</p>
+      <p><b>2° off is as bad as 30° off.</b> What costs is having to correct at all: start, land, settle, ~200 ms.</p>
+      <p>An exact placement is worth <b>~200 ms of reaction</b>: a bot on target that reacts 200 ms slower still wins 55–72%.</p>
+      <p>So “roughly right” buys nothing. The skill is knowing <b>which exact point</b>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 7 coordinates + info -->
+<section>
+  <div class="eyebrow"><span class="law">Law 1</span>Contact on your crosshair</div>
+  <h2>Three coordinates, and information is one of them</h2>
+  <div class="row">
+    <div class="card"><span class="tag" style="background:#4fc3f733;color:#4fc3f7">edge</span><h3>Free: geometry gives it</h3><p>At a corner the enemy appears on the line from your eye past the edge. The yaw is never a guess.</p></div>
+    <div class="card"><span class="tag" style="background:#ffd16633;color:#ffd166">height</span><h3>Where placements fail</h3><p>Standing head, crouched head, box, ledge. Each is a different exact point.</p></div>
+    <div class="card"><span class="tag" style="background:#ff9a3c33;color:#ff9a3c">lead</span><h3>Where they’ll be</h3><p>They keep moving during your reaction (law 3).</p></div>
+  </div>
+  <div class="row" style="margin-top:22px;align-items:center">
+    <div style="flex:1;min-width:300px"><svg class="chart" id="info" viewBox="0 0 520 250" aria-label="Peeker win rate by its pre-aim error on the holder's spot"></svg></div>
+    <div style="flex:1;min-width:280px">
+      <p><b>For the peeker,</b> knowing the holder’s exact spot is worth ~20 points. 3° off is already almost as bad as 20°.</p>
+      <p>That’s why <b>slicing</b> works (each spot opens alone, crosshair exactly on it) and why <b>off-angles</b> beat it: being off the enemy’s list of spots is enough.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 8 law 2 corner -->
+<section>
+  <div class="eyebrow"><span class="law">Law 2</span>Far from the corner, fast past it</div>
+  <h2>Whoever is nearer the corner shows first</h2>
+  <p>Shoulder, arm and gun stick out ahead of the eye (<b>w ≈ 12 u</b>). The sight line pivots around the corner: the player closer to it leaks body before seeing.</p>
+  <div class="row" style="gap:36px;align-items:center">
+    <svg id="geo" viewBox="0 0 640 420" style="flex:1.4;min-width:340px" aria-label="Corner diagram with holder and peeker"></svg>
+    <div style="flex:1;min-width:260px">
+      <div class="controls" style="grid-template-columns:1fr">
+        <label>Holder’s distance to the corner R: <b id="Rv"></b><input id="R" type="range" min="40" max="700" value="450"></label>
+        <label>Peeker’s distance to the corner r: <b id="rv"></b><input id="r" type="range" min="40" max="700" value="120"></label>
+        <label>Peeker’s speed <span class="seg" id="spd"><button data-v="112">walk</button><button class="on" data-v="215">run</button></span></label>
+      </div>
+      <div class="verdict" id="g3"></div>
+      <p class="src" style="font-size:14px">Measured: the holder sees a walking peek <b>110–127 ms</b> first and a running one <b>60–80 ms</b> first. When the holder is closer than the peeker, the peeker sees first. Peeker wins 47–67% against close holders, 44–50% against deep ones.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 9 wide swings -->
+<section>
+  <div class="eyebrow"><span class="law">Law 2</span>Angular speed</div>
+  <h2>A wide swing only works up close</h2>
+  <p>A swing works when it outruns the holder’s tracking. What counts is how fast it crosses the holder’s <b>screen</b>.</p>
+  <table style="max-width:900px">
+    <tr><th>Running peeker</th><th>5 m</th><th>10 m</th><th>20 m</th><th>30 m</th></tr>
+    <tr><td>crosses the screen at</td><td class="W">63°/s</td><td>31°/s</td><td class="L">16°/s</td><td class="L">10°/s</td></tr>
+    <tr><td>a 300 u swing ends</td><td class="W">57° away</td><td>37°</td><td class="L">21°</td><td class="L">14°</td></tr>
+    <tr><td>peeker’s win rate (wide)</td><td class="W">50–60%</td><td>—</td><td class="L">16–24% (15 m)</td><td>—</td></tr>
+  </table>
+  <p style="margin-top:20px"><b>Rule:</b> swing wide only against a holder under ~7 m. Further out, take a short running peek from deep. <b>Never</b> a slow peek from close to the corner: it shows a shoulder for the longest time.</p>
+</section>
+
+<!-- 10 law 3 lead -->
+<section>
+  <div class="eyebrow"><span class="law">Law 3</span>Aim where they will be</div>
+  <h2>Hold the stop point, not the edge</h2>
+  <div class="row" style="align-items:center;gap:36px">
+    <div style="flex:1;min-width:320px">
+      <svg class="chart" viewBox="0 0 520 300" aria-label="Diagram: holder aims at the edge or at the stop point one body width past it">
+        <rect width="520" height="300" rx="14" fill="#18202a"/>
+        <rect x="40" y="40" width="200" height="26" fill="#2a3542"/><text x="48" y="32" fill="#667788" font-size="13">wall</text>
+        <line x1="240" y1="66" x2="450" y2="66" stroke="#ff9a3c" stroke-dasharray="4 5" opacity=".6"/>
+        <circle cx="220" cy="92" r="9" fill="#ff9a3c" opacity=".5"/><circle cx="300" cy="92" r="11" fill="#ff9a3c"/>
+        <text x="270" y="122" fill="#ff9a3c" font-size="13">stops here</text>
+        <line x1="240" y1="66" x2="240" y2="96" stroke="#eef2f5" stroke-width="1"/>
+        <circle cx="400" cy="262" r="11" fill="#4fc3f7"/><text x="416" y="266" fill="#4fc3f7" font-size="14">holder</text>
+        <line x1="400" y1="262" x2="244" y2="92" stroke="#ff6b6b" stroke-width="2" stroke-dasharray="6 5"/><text x="232" y="170" fill="#ff8f8f" font-size="13">edge: 31%</text>
+        <line x1="400" y1="262" x2="300" y2="92" stroke="#5be0a0" stroke-width="3"/><text x="342" y="150" fill="#5be0a0" font-size="13">stop point: 10%</text>
+      </svg>
+    </div>
+    <div style="flex:1;min-width:280px">
+      <p>A peeker keeps moving for your whole reaction. In 250 ms a running peek covers <b>15° at 5 m, 4° at 20 m</b>, many times the head’s size (0.3–1.3°).</p>
+      <svg class="chart" id="leadc" viewBox="0 0 520 210" aria-label="Peeker win rate by holder lead"></svg>
+      <p><b>Rule:</b> one body width past the edge (~40 u), on the edge’s line, at head height. Overshooting loses the gain.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 11 law 4 desync -->
+<section>
+  <div class="eyebrow"><span class="law">Law 4</span>Desync</div>
+  <h2>Move your head the instant they commit</h2>
+  <div class="row" style="gap:36px;align-items:center">
+    <div style="flex:1;min-width:320px"><svg class="chart" id="crouch" viewBox="0 0 520 260" aria-label="Crouching at contact against crouching before"></svg></div>
+    <div style="flex:1;min-width:280px">
+      <p>An aimer shoots where it <b>saw</b> you ~110 ms ago, plus ~50 ms of hand lag. Moving doesn’t make you hard to hit; <b>changing after they committed</b> does.</p>
+      <p>A crouch on contact drops the head 18 u: 3.3° at 8 m, ten times the head’s size. Being crouched already gains nothing.</p>
+    </div>
+  </div>
+  <h3 style="margin-top:24px">The equilibrium fight movement (7 styles, payoff matrices solved)</h3>
+  <svg class="chart" id="eq" viewBox="0 0 980 170" aria-label="Equilibrium mix of fight styles by range"></svg>
+  <p><b>Rule:</b> step, stop, crouch-burst, stand, reverse. Close up, mix in crouch-circling and don’t stop to shoot. Standing still is never in the mix.</p>
+</section>
+
+<!-- 12 law 5 fire -->
+<section>
+  <div class="eyebrow"><span class="law">Law 5</span>Shoot in the rhythm your accuracy allows</div>
+  <h2>Never wait for the full reset</h2>
+  <p>Bullets 2 and 3 keep ~60% and ~45% of the first bullet’s chance. Waiting 370 ms for a perfect first bullet loses the race. Win rate of each mode against 2-round bursts:</p>
+  <table class="heat" id="heat"></table>
+  <div class="row" style="margin-top:22px">
+    <div class="card"><span class="tag" style="background:#ff6b6b33;color:#ff8f8f">&lt; 12 m</span><h3>Spray</h3><p>Don’t stop to shoot under ~7 m.</p></div>
+    <div class="card"><span class="tag" style="background:#ffd16633;color:#ffd166">12–28 m</span><h3>2–3-round bursts</h3><p>250 ms apart.</p></div>
+    <div class="card"><span class="tag" style="background:#4fc3f733;color:#4fc3f7">&gt; 28 m</span><h3>Quick singles</h3><p>~150 ms apart. Crouch if not under fire: +20 points of first-bullet head chance.</p></div>
+    <div class="card"><span class="tag" style="background:#5be0a033;color:#5be0a0">target</span><h3>Head, always</h3><p>Except an M4 against an erratic target under 10 m: body wins 65% there.</p></div>
+  </div>
+</section>
+
+<!-- 13 law 6 commit -->
+<section>
+  <div class="eyebrow"><span class="law">Law 6</span>Commit or leave before contact</div>
+  <h2>Turning away mid-race is the costliest mistake</h2>
+  <div class="row" style="align-items:center;gap:40px">
+    <div style="flex:1;min-width:300px">
+      <div class="row" style="gap:16px">
+        <div class="card" style="text-align:center"><div class="big" style="color:var(--bad)">8%</div><p>behind, tries to hide</p></div>
+        <div class="card" style="text-align:center"><div class="big" style="color:var(--warn)">19%</div><p>behind, fights it out</p></div>
+        <div class="card" style="text-align:center"><div class="big" style="color:var(--good)">+18</div><p>points from removing the mid-fight hide</p></div>
+      </div>
+    </div>
+    <div style="flex:1;min-width:300px">
+      <p>A hidden player can’t shoot back, and reaching cover takes longer than the enemy needs to finish. A losing shooter still wins every time the enemy misses.</p>
+      <p><b>Rules:</b> decide before the peek. Build the exit into it: a shoulder peek or jiggle where <b>one strafe tap</b> breaks line of sight. Once seen, fight.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 14 timing -->
+<section>
+  <div class="eyebrow">Timing and readiness</div>
+  <h2>The mover picks the moment. Off-angles take it back.</h2>
+  <div class="row">
+    <div class="card"><h3>Primed peeker vs standard spot</h3><div class="big" style="color:var(--them)">31→57%</div><p>Reaction 60 ms instead of 250 (it knows when contact comes).</p></div>
+    <div class="card"><h3>Primed peeker vs off-angle + lead</h3><div class="big" style="color:var(--good)">50/50</div><p>It still has to correct its aim: the timing edge is gone.</p></div>
+    <div class="card"><h3>Not modelled yet (hypotheses)</h3><ul><li>Holders’ readiness decays while waiting (vigilance).</li><li>Reaction grows with the number of angles watched (Hick–Hyman).</li><li>Online latency favours the mover.</li></ul></div>
+  </div>
+  <p style="margin-top:18px"><b>So:</b> hold one angle, not three. Re-set instead of staring. As a peeker, vary your timing.</p>
+</section>
+
+<!-- 15 law 7 unreadable -->
+<section>
+  <div class="eyebrow"><span class="law">Law 7</span>Be unreadable</div>
+  <h2>Move their crosshair, then appear elsewhere</h2>
+  <div class="row" style="align-items:center;gap:36px">
+    <div style="flex:1;min-width:320px"><svg class="chart" id="bait" viewBox="0 0 520 250" aria-label="Bait and re-peek results"></svg></div>
+    <div style="flex:1;min-width:300px">
+      <table>
+        <tr><th>Approach</th><th>Beats</th><th>Loses to</th></tr>
+        <tr><td><b>Deep hold on the stop point</b></td><td class="W">tight & wide peeks</td><td class="L">bait + other edge</td></tr>
+        <tr><td><b>Off-angle hold</b></td><td class="W">pre-aimed peeks</td><td class="L">slicing it</td></tr>
+        <tr><td><b>Running peek from deep</b></td><td class="W">close holders</td><td class="L">a lead on the stop point</td></tr>
+        <tr><td><b>Wide swing</b></td><td class="W">holders &lt; 7 m</td><td class="L">anyone &gt; 10 m</td></tr>
+        <tr><td><b>Jiggle → other edge</b></td><td class="W">holders that follow it</td><td class="L">holders that don’t</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 16 adaptation -->
+<section>
+  <div class="eyebrow"><span class="law">Law 7</span>Adaptation</div>
+  <h2>Exploit, keep exploring, forget slowly</h2>
+  <div class="row" style="align-items:center;gap:40px">
+    <div style="flex:1;min-width:300px">
+      <p>Every approach has a counter, so the right mix depends on the opponent. Keep win records per approach against <b>this</b> opponent and pick by them, while still trying the others.</p>
+      <p><button id="learn" class="pill">▶ simulate 50 rounds against a deep holder</button></p>
+    </div>
+    <div style="flex:1;min-width:320px" id="mix"></div>
+  </div>
+</section>
+
+<!-- 17 doctrine -->
+<section>
+  <div class="eyebrow">The game style</div>
+  <h2>The doctrine</h2>
+  <div class="row">
+    <div class="card" style="border-top:4px solid var(--me)"><h3>Holding</h3><ul>
+      <li><b>Off-angle:</b> a spot they won’t pre-aim (+20)</li><li><b>Deep</b>, wall behind you (60–130 ms)</li><li>Cover <b>one step</b> away</li><li>Crosshair on the <b>stop point</b>, head height; commit to one edge</li><li>After a contact or a shot: <b>move</b></li></ul></div>
+    <div class="card" style="border-top:4px solid var(--them)"><h3>Peeking</h3><ul>
+      <li><b>Know the spot or bait it</b>, then come out elsewhere (+16)</li><li>Start <b>deep</b>, cross <b>fast</b>; never slow from close</li><li>Wide only against a holder under 7 m</li><li><b>One angle at a time</b>, crosshair exactly on each</li><li>Decide before; never re-peek the same way</li></ul></div>
+    <div class="card" style="border-top:4px solid var(--good)"><h3>Fighting</h3><ul>
+      <li><b>Step, stop, crouch-burst, reverse</b></li><li>Spray &lt; 12 m · bursts to 28 m · singles beyond</li><li><b>Head</b> (M4 up close vs erratic: body)</li><li><b>Don’t turn away</b> unless one step hides you</li></ul></div>
+    <div class="card" style="border-top:4px solid var(--vio)"><h3>After</h3><ul>
+      <li>Won: <b>relocate</b>, your spot is known</li><li>Broke off: come back <b>elsewhere</b>, wider, later</li><li>Hurt: fewer even fights; hold with an exit</li></ul></div>
+  </div>
+</section>
+
+<!-- 18 results -->
+<section>
+  <div class="eyebrow">Validation</div>
+  <h2>Doctrine vs the current bots</h2>
+  <p>Randomized corner duels (holder 5–30 m away, peeker 1–9 m behind the wall), 800 a cell, Hard vs Hard, normal aim error.</p>
+  <svg class="chart" id="tour" viewBox="0 0 980 380" aria-label="Stacked bars: peeker and holder win rates for each pairing"></svg>
+  <p style="margin-top:8px">Played in both roles: <b style="color:var(--good)">68.5%</b> for the doctrine, 28.5% for the current bots. Doctrine vs doctrine: <b>50/50</b>, neither role favoured.</p>
+</section>
+
+<!-- 19 bots -->
+<section>
+  <div class="eyebrow">What the bots should change</div>
+  <h2>Ranked by measured gain</h2>
+  <ol class="laws">
+    <li><b>Remove the mid-fight hide</b>: leave only if one step hides you. <span class="W">+18</span></li>
+    <li><b>Fight style from the equilibrium</b>, not random. <span class="W">part of +21</span></li>
+    <li><b>Holders lead the stop point and take off-angles.</b> <span class="W">+17</span></li>
+    <li><b>Peekers start deep and run</b>; run and gun under 10 m. <span class="W">+7</span></li>
+    <li><b>Fire schedule</b> by range; drop the full-reset tap. <span class="W">+3, up to +30 at some ranges</span></li>
+    <li><b>Exposure lead in perception</b> (any hitbox seen). <span class="M">realism</span></li>
+    <li><b>Primed peekers, vigilance for holders.</b> <span class="M">realism</span></li>
+    <li><b>Bait and re-peek elsewhere</b>; never walk back to the same spot. <span class="W">+16 when used</span></li>
+  </ol>
+</section>
+
+<!-- 20 limits -->
+<section>
+  <div class="eyebrow">Honesty</div>
+  <h2>Limits and open questions</h2>
+  <div class="row">
+    <div class="card"><h3>Limits</h3><ul><li>Bots, not humans: one aim and perception model; equal reaction unless stated; no latency.</li><li>One kind of corner, 1v1, mostly AK.</li><li>Margins ±4–5 points: under ~6 points, not significant.</li></ul></div>
+    <div class="card"><h3>Open questions</h3><ul><li>Model priming and vigilance in the bots?</li><li>Simulate the netcode peeker’s advantage?</li><li>How many holders should play off-angles before they become standard?</li><li>Teams: trades and crossfires.</li><li>Fight styles out of a peek, mid-stride.</li></ul></div>
+  </div>
+</section>
+
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const deck=$('#deck'), secs=[...deck.querySelectorAll('section')];
+secs.forEach((s,i)=>{const a=document.createElement('a');a.href='#';a.onclick=e=>{e.preventDefault();s.scrollIntoView()};$('#dots').append(a);
+  const n=document.createElement('div');n.className='num';n.textContent=(i+1)+' / '+secs.length;s.append(n)});
+const curIdx=()=>Math.max(0,secs.findIndex(s=>s.offsetTop+s.offsetHeight/2>deck.scrollTop));
+deck.addEventListener('scroll',()=>{const i=curIdx();[...$('#dots').children].forEach((d,j)=>d.classList.toggle('on',j===i));$('#bar').style.width=(100*(i+1)/secs.length)+'%'});
+deck.dispatchEvent(new Event('scroll'));
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const i=curIdx();
+  if(['ArrowDown','PageDown',' ','ArrowRight'].includes(e.key)){e.preventDefault();secs[Math.min(secs.length-1,i+1)].scrollIntoView()}
+  if(['ArrowUp','PageUp','ArrowLeft'].includes(e.key)){e.preventDefault();secs[Math.max(0,i-1)].scrollIntoView()}});
+function seg(el,cb){el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');cb(b.dataset.v)})}
+
+// ---- chart helpers (SVG)
+const NS='http://www.w3.org/2000/svg';
+function hbars(svg,items,{max=100,x0=330,w=600,h=34,gap=12,unit=''}={}){
+  let s='';items.forEach((it,i)=>{const y=10+i*(h+gap),bw=Math.max(2,w*Math.abs(it.v)/max);
+    s+=`<text x="${x0-12}" y="${y+h/2+5}" fill="#eef2f5" font-size="15" text-anchor="end">${it.l}</text>
+    <rect x="${x0}" y="${y}" width="${bw}" height="${h}" rx="6" fill="${it.c||'#5be0a0'}"/>
+    <text x="${x0+bw+8}" y="${y+h/2+5}" fill="#9fb0bf" font-size="14">${it.t??(it.v+unit)}</text>`});svg.innerHTML=s}
+function lines(svg,{xs,series,yMax=100,W=640,H=360,xl='',yl='',xfmt=v=>v}){
+  const L=52,R=20,T=18,B=48,px=i=>L+(W-L-R)*i/(xs.length-1),py=v=>T+(H-T-B)*(1-v/yMax);
+  let s='';for(let v=0;v<=yMax;v+=25)s+=`<line x1="${L}" x2="${W-R}" y1="${py(v)}" y2="${py(v)}" stroke="#2a3542"/><text x="${L-8}" y="${py(v)+4}" fill="#667788" font-size="12" text-anchor="end">${v}%</text>`;
+  xs.forEach((x,i)=>s+=`<text x="${px(i)}" y="${H-B+20}" fill="#9fb0bf" font-size="13" text-anchor="middle">${xfmt(x)}</text>`);
+  s+=`<text x="${(L+W-R)/2}" y="${H-6}" fill="#667788" font-size="13" text-anchor="middle">${xl}</text>`;
+  series.forEach(se=>{s+=`<polyline fill="none" stroke="${se.c}" stroke-width="3" points="${se.ys.map((v,i)=>px(i)+','+py(v)).join(' ')}"/>`;
+    se.ys.forEach((v,i)=>s+=`<circle cx="${px(i)}" cy="${py(v)}" r="4" fill="${se.c}"/>`);
+    s+=`<text x="${px(se.lx??0)+8}" y="${py(se.ys[se.lx??0])-10}" fill="${se.c}" font-size="13">${se.n}</text>`});
+  svg.innerHTML=s}
+
+// exchange rates
+hbars($('#xr'),[
+  {l:'Crosshair exactly on target (vs off)',v:45,t:'+40–50 pts  (~200 ms of reaction)',c:'#4fc3f7'},
+  {l:'Crouch at contact (8 m, vs static)',v:36,t:'+36 pts',c:'#5be0a0'},
+  {l:'Bursts vs full-reset taps (12–22 m)',v:34,t:'+17 to +34 pts',c:'#ffd166'},
+  {l:'Holder leads the stop point',v:21,t:'peeker 31% → 10%',c:'#4fc3f7'},
+  {l:'Peeker knows the exact spot',v:20,t:'+20 pts',c:'#ff9a3c'},
+  {l:'Never hide mid-fight',v:18,t:'+18 pts',c:'#5be0a0'},
+  {l:'Bait, then the other edge',v:16,t:'+16 pts',c:'#ff9a3c'},
+  {l:'Exposure lead (deeper player)',v:10,t:'60–130 ms ≈ +10–30 pts',c:'#9d8cff'},
+  {l:'Run and gun at 5 m',v:9,t:'+9 pts (0 at 15 m)',c:'#ff9a3c'},
+],{max:50,w:420});
+
+// placement curve
+lines($('#plc'),{xs:[0,1,2,4,8,15,30,60],xfmt:v=>v+'°',xl:'crosshair offset of the off-target bot',series:[
+  {n:'10 m, still',c:'#ff6b6b',ys:[55,24,2,0,2,4,3,1],lx:1},
+  {n:'25 m, still',c:'#ffd166',ys:[51,15,14,14,14,11,10,8],lx:3},
+  {n:'10 m, fighting',c:'#4fc3f7',ys:[54,23,10,10,12,11,9,12],lx:5}]});
+// peeker info
+lines($('#info'),{xs:[0,3,8,20],xfmt:v=>v+'°',xl:'peeker’s pre-aim error on the holder’s real spot',W:520,H:250,yMax:75,series:[
+  {n:'running peek',c:'#ff9a3c',ys:[49,29,24,23],lx:1},{n:'walking peek',c:'#9d8cff',ys:[45,33,29,30],lx:2}]});
+// lead
+hbars($('#leadc'),[{l:'at the edge',v:31.5,t:'31.5%',c:'#ff6b6b'},{l:'+40 u (stop point)',v:10.3,t:'10.3%',c:'#5be0a0'},{l:'+90 u',v:34,t:'34%',c:'#ffd166'},{l:'+160 u',v:36.6,t:'36.6%',c:'#ffd166'}],{max:45,x0:150,w:300,h:30,gap:12});
+// crouch
+hbars($('#crouch'),[{l:'already crouched, 8 m',v:55,t:'55%',c:'#667788'},{l:'crouch at contact, 8 m',v:88,t:'88%',c:'#5be0a0'},{l:'already crouched, 20 m',v:52,t:'52%',c:'#667788'},{l:'crouch at contact, 20 m',v:70,t:'70%',c:'#5be0a0'}],{max:100,x0:200,w:260,h:34,gap:16});
+// equilibrium stacked
+(function(){const svg=$('#eq'),rows=[['8 m',[['side step + crouch-burst',58,'#5be0a0'],['crouch-walk circle',31,'#ff9a3c'],['crouch on contact',11,'#ffd166']]],['20 m',[['side step + crouch-burst',100,'#5be0a0']]],['35 m',[['side step + crouch-burst',100,'#5be0a0']]]];
+  let s='';rows.forEach(([lab,parts],i)=>{const y=8+i*52;let x=80;s+=`<text x="70" y="${y+26}" fill="#eef2f5" font-size="15" text-anchor="end">${lab}</text>`;
+    parts.forEach(([n,v,c])=>{const w=880*v/100;s+=`<rect x="${x}" y="${y}" width="${w-2}" height="40" rx="6" fill="${c}"/><text x="${x+10}" y="${y+26}" fill="#0d1114" font-size="14" font-weight="600">${n} ${v}%</text>`;x+=w});});svg.innerHTML=s})();
+// fire heat table
+(function(){const cols=['full-reset tap','single /150 ms','2× /250 ms','3× /250 ms','5× /300 ms','spray'],data={'12 m':[16,36,52,54,53,56],'22 m':[33,49,54,48,44,47],'32 m':[40,55,49,50,43,38],'45 m':[45,57,52,48,38,29]};
+  const col=v=>{const t=Math.max(0,Math.min(1,(v-15)/45));const r=Math.round(255*(1-t)+91*t),g=Math.round(107*(1-t)+224*t),b=Math.round(107*(1-t)+160*t);return `rgb(${r},${g},${b})`};
+  let s='<tr><th></th>'+cols.map(c=>`<th>${c}</th>`).join('')+'</tr>';for(const [d,row] of Object.entries(data))s+=`<tr><th>${d}</th>`+row.map(v=>`<td style="background:${col(v)}">${v}%</td>`).join('')+'</tr>';$('#heat').innerHTML=s})();
+// bait
+hbars($('#bait'),[{l:'no bait, same edge',v:38.7,t:'38.7%',c:'#667788'},{l:'no bait, other edge',v:31,t:'31%',c:'#667788'},{l:'jiggle → same edge',v:41.7,t:'41.7%',c:'#ffd166'},{l:'jiggle → wide',v:40.6,t:'40.6%',c:'#ffd166'},{l:'jiggle → other edge',v:46.8,t:'46.8%',c:'#5be0a0'}],{max:60,x0:190,w:260,h:32,gap:12});
+// tournament
+(function(){const svg=$('#tour'),rows=[['default peeker vs default holder',37.9,53.1],['doctrine peeker vs default holder',66.4,32],['default peeker vs doctrine holder',25,70.5],['doctrine vs doctrine',49.9,49.4]];
+  let s='';rows.forEach(([lab,p,h],i)=>{const y=14+i*88,W=600,x0=360;s+=`<text x="${x0-14}" y="${y+30}" fill="#eef2f5" font-size="15" text-anchor="end">${lab}</text>`;
+    s+=`<rect x="${x0}" y="${y}" width="${W*p/100}" height="46" rx="6" fill="#ff9a3c"/><text x="${x0+10}" y="${y+29}" fill="#0d1114" font-size="15" font-weight="600">peeker ${p}%</text>`;
+    s+=`<rect x="${x0+W*p/100+2}" y="${y}" width="${W*h/100}" height="46" rx="6" fill="#4fc3f7"/><text x="${x0+W*p/100+12}" y="${y+29}" fill="#0d1114" font-size="15" font-weight="600">holder ${h}%</text>`;});svg.innerHTML=s})();
+
+// ---- race sim (v2: correction is a step)
+const correct=err=>err<0.6?0:Math.round(180+12*Math.log2(1+err));
+const DELIVER={ak:{head:0,body:300},m4:{head:90,body:360}};
+const COL={detect:'#ffd166',react:'#9d8cff',correct:'#4fc3f7',stop:'#5be0a0',deliver:'#ff6b6b'};
+const st={A:{err:0,move:'still',gun:'ak',part:'head',det:0,primed:'no'},B:{err:6,move:'moving',gun:'m4',part:'head',det:0,primed:'no'}};
+function buildCtl(id,k){const c=$(id),s=st[k];
+  c.innerHTML=`<label>Crosshair off the head: <b class="e">${s.err}°</b><input type="range" min="0" max="60" step="0.5" value="${s.err}"></label>
+  <label>Saw them <b class="d">${s.det} ms</b> late<input type="range" min="0" max="150" step="10" value="${s.det}"></label>
+  <label>At contact<span class="seg m"><button data-v="still">still</button><button data-v="moving">moving</button></span></label>
+  <label>Reaction<span class="seg r"><button data-v="no">normal</button><button data-v="yes">primed</button></span></label>
+  <label>Weapon<span class="seg g"><button data-v="ak">AK-47</button><button data-v="m4">M4A4</button></span></label>
+  <label>Aiming for<span class="seg p"><button data-v="head">head</button><button data-v="body">body</button></span></label>`;
+  const [r1,r2]=c.querySelectorAll('input');
+  r1.oninput=()=>{s.err=+r1.value;c.querySelector('.e').textContent=s.err+'°';race()};
+  r2.oninput=()=>{s.det=+r2.value;c.querySelector('.d').textContent=s.det+' ms';race()};
+  for(const [cls,key] of [['m','move'],['g','gun'],['p','part'],['r','primed']]){const el=c.querySelector('.'+cls);el.querySelector(`[data-v="${s[key]}"]`).classList.add('on');seg(el,v=>{s[key]=v;race()})}}
+function terms(s){return{detect:s.det,react:s.primed==='yes'?170:250,correct:correct(s.err),stop:s.move==='moving'?110:0,deliver:DELIVER[s.gun][s.part]}}
+function race(){const a=terms(st.A),b=terms(st.B),sum=t=>Object.values(t).reduce((x,y)=>x+y,0),TA=sum(a),TB=sum(b),M=Math.max(TA,TB,800);
+  for(const [tr,t,T,lab] of [['#trA',a,TA,'#tA'],['#trB',b,TB,'#tB']]){$(tr).innerHTML=Object.entries(t).map(([k,v])=>`<div class="seg2" style="width:${100*v/M}%;background:${COL[k]}">${v>=60?v:''}</div>`).join('');$(lab).textContent=T+' ms'}
+  const d=Math.abs(TA-TB);$('#verdict').innerHTML=TA<TB?`<span style="color:var(--me)">You win by ${d} ms</span>`:TA>TB?`<span style="color:var(--them)">Enemy wins by ${d} ms</span> <span style="color:var(--muted);font-size:18px">— don’t take this race</span>`:'Dead even: a trade'}
+buildCtl('#ctlA','A');buildCtl('#ctlB','B');race();
+
+// ---- corner geometry
+const W=12;let V=215;
+function geo(){const R=+$('#R').value,r=+$('#r').value;$('#Rv').textContent=R+' u';$('#rv').textContent=r+' u';
+  const C=[300,220],s=0.42,dir=[Math.cos(-0.6),Math.sin(-0.6)],H=[C[0]+dir[0]*R*s,C[1]+dir[1]*R*s],P=[C[0]-dir[0]*r*s,C[1]-dir[1]*r*s],ext=[C[0]-dir[0]*800,C[1]-dir[1]*800];
+  $('#geo').innerHTML=`<rect width="640" height="420" rx="14" fill="#18202a"/><rect x="0" y="0" width="${C[0]}" height="${C[1]}" fill="#2a3542"/><text x="20" y="36" fill="#667788" font-size="15">wall</text>
+   <line x1="${H[0]}" y1="${H[1]}" x2="${ext[0]}" y2="${ext[1]}" stroke="#ffd166" stroke-width="2" stroke-dasharray="6 6"/>
+   <line x1="${P[0]-160}" y1="${P[1]}" x2="${P[0]+40}" y2="${P[1]}" stroke="#ff9a3c" stroke-width="2" opacity=".4"/><path d="M${P[0]+40} ${P[1]} l-10 -6 v12z" fill="#ff9a3c" opacity=".6"/>
+   <circle cx="${C[0]}" cy="${C[1]}" r="5" fill="#eef2f5"/><text x="${C[0]+10}" y="${C[1]+22}" fill="#eef2f5" font-size="14">corner</text>
+   <circle cx="${H[0]}" cy="${H[1]}" r="11" fill="#4fc3f7"/><text x="${Math.min(H[0]+16,560)}" y="${H[1]+5}" fill="#4fc3f7" font-size="15">holder</text>
+   <circle cx="${P[0]}" cy="${P[1]}" r="11" fill="#ff9a3c"/><text x="${P[0]-30}" y="${P[1]+34}" fill="#ff9a3c" font-size="15">peeker →</text>
+   <text x="${(H[0]+C[0])/2+8}" y="${(H[1]+C[1])/2+18}" fill="#9fb0bf" font-size="14">R</text><text x="${(P[0]+C[0])/2-18}" y="${(P[1]+C[1])/2-6}" fill="#9fb0bf" font-size="14">r</text>`;
+  const net=1000*W/V*(1-r/R);
+  $('#g3').innerHTML=Math.abs(net)<4?'<span style="color:var(--warn)">Even: nobody gets a head start</span>':net>0?`<span style="color:var(--me)">Holder sees first by ${net.toFixed(0)} ms</span>`:`<span style="color:var(--them)">Peeker sees first by ${(-net).toFixed(0)} ms</span>`}
+$('#R').oninput=geo;$('#r').oninput=geo;seg($('#spd'),v=>{V=+v;geo()});geo();
+
+// ---- adaptation mini-sim (Thompson sampling against a deep holder; odds from the lab)
+const MV=[['Tight running peek',.30],['Wide swing',.20],['Jiggle → other edge',.47],['Slow walking peek',.25]];
+let wins,loss;
+function resetMix(){wins=MV.map(()=>1);loss=MV.map(()=>1);drawMix()}
+function beta(a,b){const g=k=>{let x=0;for(let i=0;i<k;i++)x-=Math.log(Math.random());return x};return g(a)/(g(a)+g(b))}
+function drawMix(){const tot=MV.map((_,i)=>wins[i]+loss[i]-2).reduce((x,y)=>x+y,0);
+  $('#mix').innerHTML=MV.map(([n,p],i)=>{const tried=wins[i]+loss[i]-2,share=tot?tried/tot:.25,wr=wins[i]/(wins[i]+loss[i]);
+    return `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:15px"><b>${n}</b><span class="mono" style="color:var(--muted)">picked ${tried}× · est. ${(100*wr).toFixed(0)}%</span></div>
+    <div style="height:18px;background:#18202a;border-radius:6px;overflow:hidden"><div style="height:100%;width:${100*share}%;background:${p>.4?'#5be0a0':'#ff9a3c'};transition:width .2s"></div></div></div>`}).join('')+
+    `<p style="font-size:14px;margin-top:8px">Bar = share of rounds it chose the approach. Hidden truth (lab): bait then the other edge wins 47%.</p>`}
+$('#learn').onclick=()=>{resetMix();let n=0;const t=setInterval(()=>{const i=MV.map((_,k)=>beta(wins[k],loss[k])).reduce((b,v,k,a)=>v>a[b]?k:b,0);
+  Math.random()<MV[i][1]?wins[i]++:loss[i]++;drawMix();if(++n>=50)clearInterval(t)},60)};
+resetMix();
+</script>
+</body>
+</html>

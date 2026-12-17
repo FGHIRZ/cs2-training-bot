@@ -1,6 +1,7 @@
 import * as THREE from './three.js';
 import { quarry } from './quarry.js';
 import { basin } from './basin.js';
+import { mirage } from './mirage.js';
 
 // Original grey-box training maps. Boxes: [minX,minY,minZ, maxX,maxY,maxZ, kind]
 // kind: floor | wall | cover | plat | mark (visual only)
@@ -121,8 +122,32 @@ const aimrange = {
   },
 };
 
-export const MAPS = { yard, quarry, basin, range, aimrange };
-export const DUEL_MAPS = ['yard', 'quarry', 'basin'];
+// Corridor: a straight lane for bot-vs-bot duels (Spectate → Corridor duel), 25 m wide so there's room to strafe.
+// Two cover walls ('coverA' / 'coverB') are moved every round so each bot starts hidden behind one, 5 to 50 m
+// apart, plus up to two crates in the open between them: someone has to peek or clear. Lines on the floor every
+// 5 m from the centre.
+const lane = {
+  id: 'lane',
+  name: 'Corridor',
+  sun: [600, 1500, -400],
+  boxes: [
+    [-500, -64, -1600, 500, 0, 1600, F],
+    [-532, 0, -1632, -500, 256, 1632, W],
+    [500, 0, -1632, 532, 256, 1632, W],
+    [-532, 0, -1632, 532, 256, -1600, W],
+    [-532, 0, 1600, 532, 256, 1632, W],
+    ...[-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => [-500, 0, i * 197 - 2, 500, 0.6, i * 197 + 2, 'mark']),
+    [-120, 0, -324, 120, 140, -300, 'cover', 'coverA'],
+    [-120, 0, 300, 120, 140, 324, 'cover', 'coverB'],
+    // crates in the open field between the walls (moved away when there's no room)
+    [-3048, 0, -32, -2952, 120, 32, 'cover', 'crate1'],
+    [-3048, 0, -32, -2952, 120, 32, 'cover', 'crate2'],
+  ],
+  setups: [],
+};
+
+export const MAPS = { yard, quarry, basin, mirage, range, aimrange, lane };
+export const DUEL_MAPS = ['yard', 'quarry', 'basin', 'mirage'];
 
 const COLORS = {
   floor: 0x5d6672, wall: 0xb9ab8f, cover: 0x9a6b3f, plat: 0x7d8691, spray: 0xe8e8e4, mark: 0xffd34d,
@@ -169,19 +194,30 @@ export function buildMap(def, world, scene) {
   const mat = (kind) => mats[kind] ||= new THREE.MeshStandardMaterial({
     color: COLORS[kind] ?? 0x999999, map: kind === 'mark' ? null : gridTexture(), roughness: 0.92, metalness: 0,
   });
-  for (const [x0, y0, z0, x1, y1, z1, kind] of def.boxes) {
-    if (kind !== 'mark') world.add([x0, y0, z0], [x1, y1, z1], { kind });
+  group.userData.movable = {}; // tagged boxes that can be moved (moveBox)
+  for (const [x0, y0, z0, x1, y1, z1, kind, tag] of def.boxes) {
+    const box = kind !== 'mark' ? world.add([x0, y0, z0], [x1, y1, z1], { kind }) : null;
     const m = new THREE.Mesh(boxGeometry(x1 - x0, y1 - y0, z1 - z0), mat(kind));
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     m.castShadow = kind !== F && kind !== 'mark';
     m.receiveShadow = true;
     group.add(m);
+    if (tag) group.userData.movable[tag] = { box, mesh: m };
   }
   scene.add(group);
   return group;
 }
 
 // Checks that each duel setup behaves as intended (bot hidden at home, visible at peek, etc).
+// move a tagged box (same size) so its footprint is centred on (cx, cz)
+export function moveBox(group, tag, cx, cz) {
+  const e = group?.userData.movable?.[tag];
+  if (!e) return;
+  const { box, mesh } = e, hx = (box.max.x - box.min.x) / 2, hz = (box.max.z - box.min.z) / 2;
+  box.min.x = cx - hx; box.max.x = cx + hx; box.min.z = cz - hz; box.max.z = cz + hz;
+  mesh.position.x = cx; mesh.position.z = cz;
+}
+
 export function validateSetups(def, world) {
   const eye = (x, z) => new THREE.Vector3(x, world.groundHeight(x, z) + 64, z);
   const out = [];

@@ -92,12 +92,13 @@
           </select></div>
         <details class="more" data-when="duel"><summary>Fine-tune the bot</summary><div id="bot-sliders"></div></details>
 
-        <div class="row" data-when="spec"><label>Watch</label><select id="specRounds"><option value="site">Bomb plant (site rounds)</option><option value="duel">Duel setups</option><option value="aim">Aim calibration (1 bot, targets)</option></select></div>
-        <div class="row" data-when="spec-site"><label>Map</label><select id="specMap"><option value="basin">Basin (one open site)</option><option value="quarry">Quarry (A and B)</option></select></div>
+        <div class="row" data-when="spec"><label>Watch</label><select id="specRounds"><option value="site">Bomb plant (site rounds)</option><option value="duel">Duel setups</option><option value="lane">Corridor duel (peek or hold)</option><option value="aim">Aim calibration (1 bot, targets)</option></select></div>
+        <div class="row" data-when="spec-lane"><label>Range</label><select id="specRange"><option value="random">Random</option><option value="close">Close (5–15 m)</option><option value="mid">Mid (15–30 m)</option><option value="long">Long (30–50 m)</option></select></div>
+        <div class="row" data-when="spec-site"><label>Map</label><select id="specMap"><option value="basin">Basin (one open site)</option><option value="quarry">Quarry (A and B)</option><option value="mirage">Mirage greybox (A and B)</option></select></div>
         <div class="row" data-when="spec-site"><label>Bots per side</label><select id="specTeam"><option value="1">1 v 1</option><option value="2">2 v 2</option><option value="3">3 v 3</option><option value="4">4 v 4</option><option value="5">5 v 5</option></select></div>
         <div class="row" data-when="spec-site-2"><label>Site</label><select id="specSite"><option value="random">Random</option><option value="A">A</option><option value="B">B</option></select></div>
-        <div class="row" data-when="spec-site spec-duel spec-aim"><label id="specA-label">Blue bot (M4A4)</label><select id="specA"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
-        <div class="row" data-when="spec-site spec-duel"><label id="specB-label">Orange bot (AK-47)</label><select id="specB"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
+        <div class="row" data-when="spec-site spec-duel spec-lane spec-aim"><label id="specA-label">Blue bot (M4A4)</label><select id="specA"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
+        <div class="row" data-when="spec-site spec-duel spec-lane"><label id="specB-label">Orange bot (AK-47)</label><select id="specB"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="pro">Pro</option><option value="custom">Custom</option></select></div>
 
         <div data-when="aimtest">
           <div id="aim-profile"></div>
@@ -169,7 +170,7 @@
       <section id="lab">
         <h2>Meta lab <small>(where to hold, how to attack)</small></h2>
         <div class="lab-row">
-          <label>Map <select id="lab-map"><option value="basin">Basin</option><option value="quarry">Quarry</option></select></label>
+          <label>Map <select id="lab-map"><option value="basin">Basin</option><option value="quarry">Quarry</option><option value="mirage">Mirage greybox</option></select></label>
           <label id="lab-site-wrap">Site <select id="lab-site"><option value="random">A and B</option><option value="A">A</option><option value="B">B</option></select></label>
           <button id="lab-run" class="primary">Run</button>
         </div>

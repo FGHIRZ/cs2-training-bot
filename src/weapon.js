@@ -219,3 +219,23 @@ export function addFlinch(target, def, group, dist, armored, helmet, base = def.
   const max = group === 'head' ? AIM_PUNCH.headMax : AIM_PUNCH.bodyMax;
   target.aimPunch = Math.min(max, (target.aimPunch || 0) + v);
 }
+
+// How long after a single shot this weapon is back to first-shot accuracy, standing still: the firing penalty has
+// decayed to within 10% of what one shot adds, and the aim punch to under 0.05°. That's the ideal tap interval
+// (AK-47 ≈ 0.37 s, M4A4 ≈ 0.34 s, Desert Eagle ≈ 0.81 s). Measured by stepping the real weapon model, cached.
+const tapCache = new Map();
+export function tapReset(def) {
+  if (tapCache.has(def.id)) return tapCache.get(def.id);
+  let t = def.fireInterval;
+  if (!def.melee) {
+    const w = new WeaponState(def), body = { onGround: true, crouched: false, speed2d: 0, vel: { y: 0 } }, dt = 1 / 256;
+    w.update(dt, 0, body); w.fire(0, body);
+    for (t = dt; t < 3; t += dt) {
+      w.update(dt, t, body);
+      if (w.penalty - def.inacc.stand <= def.inacc.fire * 0.1 && Math.hypot(w.punch.p, w.punch.y) < 0.05) break;
+    }
+    t = Math.max(t, def.fireInterval);
+  }
+  tapCache.set(def.id, t);
+  return t;
+}

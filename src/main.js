@@ -1,13 +1,15 @@
 import * as THREE from './three.js';
-import { DT, MOVE, WEAPONS, BOT_PRESETS, DEFAULT_SETTINGS, YAW_DEG_PER_COUNT, UNITS_PER_M, AIM_PUNCH } from './config.js';
+import { DT, MOVE, WEAPONS, BOT_PRESETS, DEFAULT_SETTINGS, YAW_DEG_PER_COUNT, UNITS_PER_M, AIM_PUNCH, FIRE_RANGE } from './config.js';
 import { World, Body, dirFromAngles, anglesTo } from './physics.js';
-import { MAPS, buildMap, validateSetups } from './maps.js';
+import { MAPS, buildMap, validateSetups, moveBox } from './maps.js';
+const LANE_APPROACHES = { hold: 'holds deep', offAngle: 'holds an off-angle', tight: 'tight-peeks', wide: 'wide-peeks', bait: 'baits, then peeks the other side', slow: 'clears slowly', fast: 'clears fast' };
 import { AimCalibration } from './aimcal.js';
 import { AimTest } from './aimtest/drills.js';
 import { loadProfile, installProfile } from './aimtest/profile.js';
 import { WeaponState, computeDamage, addFlinch } from './weapon.js';
 import { HitboxRig } from './hitboxes.js';
 import { Bot } from './bot/index.js';
+import { STYLE_NAMES } from './bot/movement.js';
 import { NavGrid } from './nav/navgrid.js';
 import { Visibility } from './nav/visibility.js';
 import { computeGeometry, siteAnalysis } from './meta/geometry.js';
@@ -178,6 +180,7 @@ class Game {
   duelMap() { return MAPS[this.settings.map]?.setups ? this.settings.map : 'yard'; }
   mapFor(mode) {
     if (mode === 'spec' && this.settings.specRounds === 'aim') return 'aimrange';
+    if (mode === 'spec' && this.settings.specRounds === 'lane') return 'lane';
     if (mode === 'aimtest') return 'aimrange';
     if (mode === 'spec' && this.settings.specRounds === 'site') return MAPS[this.settings.specMap]?.sites ? this.settings.specMap : 'quarry';
     if (mode === 'online') return this.net?.map || (MAPS[this.settings.onlineMap]?.setups?.length ? this.settings.onlineMap : 'yard');
@@ -495,7 +498,7 @@ class Game {
       this.bots.push(...A, ...B);
       const ns = () => ({ kills: 0, hsKills: 0, shots: 0, hits: 0, heads: 0, reactions: [] });
       const stats = {}; for (const b of this.bots) stats[b.specId] = ns();
-      this.spec = { score: { A: 0, B: 0 }, round: 0, phase: 'idle', stats, lastSetup: null, history: [] };
+      this.spec = { score: { A: 0, B: 0 }, round: 0, phase: 'idle', stats, lastSetup: null, history: [], styles: {} };
       if (this.specView !== 'free' && !this.specBot(this.specView)) this.specView = 'free';
       if (this.threatOf && !this.specBot(this.threatOf)) this.threatOf = null;
       this.startSpecRound();
@@ -611,6 +614,7 @@ class Game {
   // The peeker alternates every round so both bots get to peek and to hold.
   startSpecRound() {
     if (this.settings.specRounds === 'site' && MAPS[this.mapId].sites) return this.startSiteRound();
+    if (this.mapId === 'lane') return this.startLaneRound();
     const sp = this.spec, map = MAPS[this.mapId];
     const s = map.setups.find(x => x.id === this.settings.setup) || pick(map.setups);
     let role = this.settings.botRole;
@@ -654,6 +658,187 @@ class Game {
     this.setCenter(`Round ${sp.round}`, `${s.name}\n${peeker.specName} ${how}, ${holder.specName} holds`);
   }
 
+  // Corridor duel: each bot starts hidden behind its own cover wall (moved every round); the walls are a distance in
+  // the chosen range band apart (close / mid / long, the FIRE_RANGE bands), with up to two crates in the open
+  // between them. Each bot picks an approach (LANE_APPROACHES):
+  //   hold        deep behind one edge of its wall (far from the corner it watches: it sees a peeker before much of
+  //               itself shows), holding the edges of the enemy's wall, a step from cover
+  //   tight peek  from deep behind its wall, shift-walks (silent) just past the edge and stops
+  //   wide peek   hugs its wall's edge, then runs out very wide without slowing: off the holder's pre-aim
+  //   slow clear  shift-walks crate to crate toward the enemy's wall, waiting 1-1.5 s behind each (gives the enemy
+  //               the chance to peek it), then swings around the enemy's wall
+  //   fast clear  the same route, running, no stops
+  // Peekers that find nothing go back and peek the other side. Both holding: the first to run out of patience
+  // (2-7 s) peeks. Neither knows where the other is: its crosshair only moves by sweeping its watch spots, getting
+  // shot at or hearing it (bot/index.js attention). In a fight each decides fight / hide / dodge (bot/movement.js
+  // decide), then fights with its fight movement. Sides swap every round.
+  startLaneRound() {
+    const sp = this.spec;
+    sp.round++;
+    for (const b of this.bots) b.p = this.specParams(b.team);
+    const bands = { close: [5, FIRE_RANGE.spray - 1], mid: [FIRE_RANGE.spray + 1, FIRE_RANGE.tap - 1], long: [FIRE_RANGE.tap + 1, 50] };
+    const band = bands[this.settings.specRange] ? this.settings.specRange : pick(Object.keys(bands));
+    const [lo, hi] = bands[band], d = (lo + Math.random() * (hi - lo)) * UNITS_PER_M;
+    const [A, B] = sp.round % 2 ? this.bots : [this.bots[1], this.bots[0]];
+    const FREEZE = 1.2, live = this.now + FREEZE;
+    const pts = (b) => [b.headPos(), b.chestPos()];
+    const hidden = () => pts(A).every(p => pts(B).every(q => !this.world.los(p, q)));
+    for (let k = 0; k < 30; k++) {
+      const xa = (Math.random() - 0.5) * 500, xb = Math.max(-280, Math.min(280, xa + (Math.random() - 0.5) * 400));
+      moveBox(this.mapGroup, 'coverA', xa, -d / 2);
+      moveBox(this.mapGroup, 'coverB', xb, d / 2);
+      // crates in the open: only with room between the walls (over ~12 m)
+      const crates = [];
+      const room = d - 2 * 140;
+      for (const [tag, f] of [['crate1', 0.3 + Math.random() * 0.1], ['crate2', 0.6 + Math.random() * 0.1]]) {
+        if (room < 330) { moveBox(this.mapGroup, tag, -3000, 0); continue; }
+        const cz = -d / 2 + 140 + room * f, cx = (Math.random() - 0.5) * 700;
+        moveBox(this.mapGroup, tag, cx, cz); crates.push([cx, cz]);
+      }
+      this.laneSetUp(A, -1, xa, d, xb, crates, live);
+      this.laneSetUp(B, 1, xb, d, xa, crates, live);
+      if (hidden()) break;
+    }
+    sp.phase = 'freeze'; this.frozen = true;
+    const how = (b) => `${b.specName} ${LANE_APPROACHES[b.lane.type]}`;
+    this.round = { type: 'lane', band, setup: { name: `Corridor ${Math.round(d / UNITS_PER_M)} m (${band})` }, liveAt: live, firstShot: {} };
+    if (!this.laneCamSet) { // free camera: high, to the side of the corridor's middle
+      this.fc.pos.set(-470, 1350, 0); const a = anglesTo(this.fc.pos, new THREE.Vector3(60, 0, 0));
+      this.fc.yaw = a.yaw; this.fc.pitch = a.pitch; this.laneCamSet = true;
+    }
+    this.setCenter(`Round ${sp.round}`, `${this.round.setup.name}\n${how(A)}, ${how(B)}`);
+  }
+  // one bot's approach for the round. s = its side (-1: negative z, facing +z); its wall is centred on (x, s·d/2),
+  // 240 wide; the enemy's on (fx, -s·d/2)
+  // By the doctrine (bot.p.doctrine: the chance this round, docs/GAME_THEORY.md section 9):
+  //   hold      deep (220-320 u behind its wall); half the time an off-angle (wider: 190-250 u out from its wall's
+  //             centre, not where a peeker pre-aims); crosshair on the peeker's STOP point: the line from its eye past
+  //             the enemy wall's edge, at a peeker's depth, plus one body width (law 3); after a contact it moves
+  //   peek      pre-aims the enemy's standard hold spot; tight peeks run from deep (never a slow peek from close);
+  //             wide swings only when the walls are under 9 m apart; or baits: shows on one side, then peeks the other
+  //   clear     only the fast one
+  laneSetUp(bot, s, x, d, fx, crates, live) {
+    const wz = s * d / 2, fz = -wz, r = Math.random;
+    const doc = r() < (bot.p.doctrine ?? 0.5), close = d < 9 * UNITS_PER_M;
+    const type = doc ? pick(close ? ['hold', 'offAngle', 'tight', 'wide', 'bait'] : ['hold', 'offAngle', 'tight', 'bait', 'fast'])
+      : pick(['hold', 'hold', 'tight', 'wide', 'slow', 'fast']);
+    const side = r() < 0.5 ? -1 : 1;
+    const e = (sd) => new THREE.Vector3(fx + sd * 150, MOVE.standEye, fz);
+    // the enemy's standard hold spot (where a doctrine peeker pre-aims): just out past its wall's edge, 230 u deep
+    const std = (sd) => new THREE.Vector3(this.laneClampX(fx + sd * 145), MOVE.standEye, fz - s * 230);
+    const watch = doc ? (r() < 0.5 ? [std(-1), std(1)] : [std(1), std(-1)]) : r() < 0.5 ? [e(-1), e(1)] : [e(1), e(-1)];
+    const lane = { type, start: type, doc, d, side, s, wall: [x, wz], foeWall: [fx, fz], crates, peeks: 0, patience: live + 2 + r() * 5, relocAt: this.now };
+    const delay = 1.2 + 0.3 + r() * 1.5;
+    bot.peekWalk = false; bot.noSlow = false;
+    if (type === 'hold' || type === 'offAngle') {
+      const h = this.laneHold(lane, side);
+      bot.spawn(h.pos[0], h.pos[1], 'hold', { watch: h.watch || watch, lane });
+      if (doc) bot.cornerDone = true; // its spot is chosen on purpose (an off-angle may be two steps from cover)
+    } else if (type === 'tight' || type === 'wide' || type === 'bait') {
+      const path = this.lanePeekPath(lane, side);
+      bot.spawn(path[0][0], path[0][1], 'peek', { path, delay, watch, lane });
+    } else {
+      const home = [x + side * (40 + r() * 40), wz + s * (60 + r() * 40)];
+      bot.spawn(home[0], home[1], 'clear', { path: [home, ...this.laneClearPath(lane)], delay, watch, lane });
+    }
+    bot.peekWalk = !doc && (type === 'tight' || type === 'slow');
+    bot.noSlow = type === 'wide' || type === 'fast';
+  }
+  // a hold spot behind its wall's `side` edge; doctrine holds also get their watch points (the stop points)
+  laneHold(L, side) {
+    const [x, wz] = L.wall, s = L.s, r = Math.random;
+    if (!L.doc) return { pos: [x + side * (130 + r() * 30), wz + s * (170 + r() * 120)] };
+    const off = L.type === 'offAngle';
+    const pos = [this.laneClampX(x + side * (off ? 190 + r() * 60 : 130 + r() * 30)), wz + s * (220 + r() * 100)];
+    const watch = r() < 0.5 ? [this.laneStopPoint(L, pos, -1), this.laneStopPoint(L, pos, 1)] : [this.laneStopPoint(L, pos, 1), this.laneStopPoint(L, pos, -1)];
+    return { pos, watch };
+  }
+  // where a peeker coming out past the enemy wall's `sd` edge (from ~200 u behind it) stops, seen from `pos`: on the
+  // line from the eye past the edge, one body width (40 u) further out
+  laneStopPoint(L, pos, sd) {
+    const [fx, fz] = L.foeWall, s = L.s, ex = fx + sd * 120, zp = fz - s * 200;
+    const t = (zp - pos[1]) / (fz - pos[1]);
+    return new THREE.Vector3(this.laneClampX(pos[0] + t * (ex - pos[0]) + sd * 40), MOVE.standEye, zp);
+  }
+  // a peek's full path from behind its wall: tight / wide (lanePeek), or bait: run out just past the `side` edge and
+  // straight back (a jiggle that drags the holder's crosshair there), wait, then peek the other side tight
+  lanePeekPath(L, side) {
+    if (L.type !== 'bait') return this.lanePeek(L, side);
+    const [x, wz] = L.wall, s = L.s, r = Math.random, z = wz + s * (150 + r() * 100);
+    const home = [x + side * (40 + r() * 40), z];
+    return [home, [this.laneClampX(x + side * (150 + r() * 20)), z], [home[0], home[1], 0.3 + r() * 0.6], ...this.lanePeek({ ...L, type: 'tight' }, -side)];
+  }
+  // clear: out around its wall, crate to crate (closest to its side first), around the enemy's wall wide
+  laneClearPath(L) {
+    const [x, wz] = L.wall, [fx, fz] = L.foeWall, s = L.s, r = Math.random;
+    const stop = () => (L.type === 'slow' ? 1 + r() * 0.5 : 0);
+    const path = [[this.laneClampX(x + L.side * 175), wz - s * 40]];
+    for (const [cx, cz] of L.crates.slice().sort((a, b) => s * (b[1] - a[1]))) {
+      // wait behind the crate, then round it (never through it)
+      const out = Math.abs(cx + 100) > 470 ? 1 : Math.abs(cx - 100) > 470 ? -1 : r() < 0.5 ? -1 : 1;
+      path.push([this.laneClampX(cx + (r() - 0.5) * 40), cz + s * 70, stop()], [cx + out * 100, cz + s * 40], [cx + out * 100, cz - s * 50]);
+    }
+    const fs = r() < 0.5 ? -1 : 1;
+    path.push([this.laneClampX(fx + fs * 300), fz + s * 90], [this.laneClampX(fx + fs * 200), fz - s * 150]);
+    return path;
+  }
+  laneClampX(x) { return Math.max(-470, Math.min(470, x)); }
+  // tight: from deep behind the wall (150-250 u) to just past the edge (30-80 u); wide: from hugging the edge (just
+  // inside it, 40-60 u behind the wall) out 210-310 u past it
+  lanePeek(L, side) {
+    const [x, wz] = L.wall, s = L.s, r = Math.random;
+    if (L.type === 'wide') return [[x + side * (95 + r() * 10), wz + s * (40 + r() * 20)], [this.laneClampX(x + side * (330 + r() * 100)), wz + s * 50]];
+    const z = wz + s * (L.doc ? 200 + r() * 100 : 150 + r() * 100); // doctrine: from deep
+    return [[x + side * (40 + r() * 40), z], [this.laneClampX(x + side * (150 + r() * 50)), z]];
+  }
+  // corridor duel, every tick: holders run out of patience, peekers that found nothing peek the other side
+  laneTick() {
+    for (const b of this.bots) {
+      const L = b.lane;
+      if (!b.alive || !L || b.seenAt !== null || this.now - b.lastSeen < 1.5) continue; // fighting, or just lost it
+      const other = b.target;
+      if (b.role === 'hold' && L.doc && b.lastSeen > L.relocAt) {
+        // doctrine: a contact gave its spot away: hold from the other side of its wall
+        L.relocAt = this.now; L.side *= -1;
+        const h = this.laneHold(L, L.side);
+        b.path = [h.pos]; b.cornerDone = true;
+        b.watch = h.watch; b.preaimPoint = h.watch[0].clone(); b.basePreaim = h.watch[0].clone(); b.preaimOff = { y: 0, p: 0 };
+      } else if (b.role === 'hold' && this.now >= L.patience && other?.role === 'hold') {
+        L.type = L.doc ? pick(L.d < 9 * UNITS_PER_M ? ['tight', 'wide', 'bait'] : ['tight', 'bait']) : Math.random() < 0.5 ? 'tight' : 'wide';
+        const path = this.lanePeekPath(L, L.side);
+        b.role = 'peek'; b.path = [[b.body.pos.x, b.body.pos.z], ...path]; b.pathIdx = 0;
+        b.peekWalk = !L.doc && L.type === 'tight'; b.noSlow = L.type === 'wide'; b.moveStart = this.now;
+      } else if (b.role === 'peek' && b.pathIdx === b.path.length - 1) {
+        const [px, pz] = b.path[b.pathIdx];
+        if (Math.hypot(px - b.body.pos.x, pz - b.body.pos.z) >= 10) { L.arrived = null; continue; }
+        L.arrived ??= this.now;
+        if (this.now - L.arrived > 1 + Math.random() * 0.6 && L.peeks >= 2) { // third empty peek: go and clear
+          L.type = L.doc ? 'fast' : Math.random() < 0.5 ? 'slow' : 'fast'; L.arrived = null;
+          b.role = 'clear'; b.path = [[px, pz], ...this.laneClearPath(L)]; b.pathIdx = 0;
+          b.peekWalk = L.type === 'slow'; b.noSlow = L.type === 'fast';
+        } else if (this.now - L.arrived > 1 + Math.random() * 0.6) { // nobody there: back behind the wall, out the other side
+          L.side *= -1; L.peeks++; L.arrived = null;
+          const [home, spot] = this.lanePeek(L, L.side);
+          b.path = [[px, pz], home, spot]; b.pathIdx = 0;
+        }
+      }
+    }
+  }
+
+  // corridor duel: which fight styles each bot used this round, and whether it won (shown in the spectate panel)
+  laneRecord(winner) {
+    const sp = this.spec, band = this.round.band;
+    for (const b of this.bots) {
+      const ap = (sp.approaches ||= {})[b.lane.start] ||= { n: 0, w: 0 }; // the approach it started the round with
+      ap.n++; if (winner === b) ap.w++;
+      for (const pl of new Set(b.plans)) { const e = (sp.plans ||= {})[pl] ||= { n: 0, w: 0 }; e.n++; if (winner === b) e.w++; }
+      for (const st of b.stylesUsed || []) {
+        const k = `${band}:${st}`, e = sp.styles[k] ||= { band, style: st, n: 0, w: 0 };
+        e.n++; if (winner === b) e.w++;
+      }
+    }
+  }
+
   specTick() {
     if (this.aimCal) return this.aimCal.tick();
     if (this.round?.type === 'site') return this.siteTick();
@@ -661,10 +846,12 @@ class Game {
     if (sp.phase === 'freeze' && this.now >= r.liveAt) {
       sp.phase = 'live'; this.frozen = false; this.setCenter('', '');
     } else if (sp.phase === 'live') {
+      if (r.type === 'lane') this.laneTick();
       if (!A.alive || !B.alive || this.now - r.liveAt > 40) {
         const w = A.alive && !B.alive ? A : B.alive && !A.alive ? B : null;
         sp.phase = 'end'; sp.nextAt = this.now + 2.4; this.frozen = true;
         if (w) sp.score[w.specId]++;
+        if (r.type === 'lane') this.laneRecord(w);
         this.setCenter(w ? `${w.specName} wins` : 'Draw', w ? `${w.target.specName} down` : '', w ? (w.specId === 'A' ? '#7fb2ff' : '#ffb26b') : '#fff');
       }
     } else if (sp.phase === 'end' && this.now >= sp.nextAt) {
@@ -1104,6 +1291,17 @@ class Game {
     this.clickQueued = false;
   }
 
+  // a shot draws the enemy bots' attention (bot/index.js notice): the ones it hit or passed close to (80 u) know
+  // where it came from; the others within earshot (3000 u) hear it
+  shotNoise(shooter, origin, dir, hit) {
+    for (const b of this.bots) {
+      if (!b.alive || b === shooter || !(b.enemies ? b.enemies.includes(shooter) : b.foe() === shooter)) continue;
+      const c = b.chestPos(), t = Math.max(0, Math.min(hit.t, c.clone().sub(origin).dot(dir)));
+      if (hit.bot === b || origin.clone().addScaledVector(dir, t).distanceTo(c) < 80) b.notice('shot', origin, this.now);
+      else if (origin.distanceTo(c) < 3000) b.notice('gun', origin, this.now);
+    }
+  }
+
   // team: bullets pass through that team's bots (no friendly fire between spectated bots)
   trace(origin, dir, { bots = false, player = false, skip = null, team = null } = {}) {
     const wh = this.world.raycast(origin, dir, 8192);
@@ -1201,6 +1399,7 @@ class Game {
       this.aimTest.onShot(now, pre, hit);
       return;
     }
+    this.shotNoise(p, origin, dir, hit);
 
     if (hit.bot) {
       const bot = hit.bot;
@@ -1258,6 +1457,7 @@ class Game {
     const dir = dirFromAngles(bot.yaw - res.dy, bot.pitch + bot.aimPunch + res.dp);
     const spec = this.mode === 'spec';
     const hit = this.trace(origin, dir, { player: !spec, bots: spec, skip: bot, team: spec ? bot.team : null });
+    this.shotNoise(bot, origin, dir, hit);
     const pov = spec && this.specView === bot.specId;
     if (!this.headless) this.sound.shot(pov ? null : origin, bot.weapon.def.id);
     if (pov) { this.kick = 1; this.flashT = 0.04; }
@@ -1555,10 +1755,22 @@ class Game {
       const aims = (site ? (pov ? [pov] : []) : bots).map(b => `<div><span class="k">${b.specName} aims:</span> ${b.seenAt === null ? '—' : `<b>${b.aimPart === 'head' ? 'head' : 'body'}</b>${b.intent === 'head' && b.aimPart !== 'head' ? ' (target too jumpy)' : b.intent !== 'head' ? ' (playing safe)' : ''}`}
           <span class="k">· target movement</span> ${b.perception.complexity.toFixed(2)}</div>`).join('');
       const tb = this.threatOf ? this.specBot(this.threatOf) : null;
+      let laneInfo = '';
+      if (r?.type === 'lane') {
+        const bar = (v) => `<span style="display:inline-block;width:60px;height:7px;background:#333;vertical-align:middle"><span style="display:block;height:7px;width:${Math.round(v * 60)}px;background:${v > 0.6 ? '#ff5a5a' : '#ffcf5a'}"></span></span>`;
+        laneInfo = bots.map(b => `<div><span style="color:${col(b)}">${b.specName}:</span> ${b.lane ? LANE_APPROACHES[b.lane.type] : ''} · ${b.combat ? `${b.combat.plan === 'hide' ? '<b>hides</b> (behind in the duel)' : `${b.combat.plan === 'dodge' ? 'dodges: ' : ''}<b>${STYLE_NAMES[b.combat.style]}</b>`}${b.combat.style === 'sideCrouch' && b.combat.phase === 'adad' ? ' → ADAD' : ''}` : `<span class="k">crosshair:</span> ${b.attn}`}
+          <span class="k">· aimed at</span> ${bar(b.threat)}${b.body.crouched ? ' <span class="k">crouched</span>' : ''}</div>`).join('');
+        const ap = Object.entries(sp.approaches || {}), pl = Object.entries(sp.plans || {});
+        if (ap.length) laneInfo += `<table class="spec" style="margin-top:4px"><tr class="k"><td>Approach</td><td>Rounds</td><td>Won</td><td></td><td>When surprised</td><td>Rounds</td><td>Won</td></tr>
+          ${Array.from({ length: Math.max(ap.length, pl.length) }, (_, i) => `<tr>${ap[i] ? `<td>${LANE_APPROACHES[ap[i][0]]}</td><td>${ap[i][1].n}</td><td>${pct(ap[i][1].w, ap[i][1].n)}</td>` : '<td></td><td></td><td></td>'}<td></td>${pl[i] ? `<td>${pl[i][0]}</td><td>${pl[i][1].n}</td><td>${pct(pl[i][1].w, pl[i][1].n)}</td>` : '<td></td><td></td><td></td>'}</tr>`).join('')}</table>`;
+        const rows = Object.values(sp.styles).sort((a, b) => a.band.localeCompare(b.band) || b.n - a.n);
+        if (rows.length) laneInfo += `<table class="spec" style="margin-top:4px"><tr class="k"><td>Range</td><td>Style</td><td>Rounds</td><td>Won</td></tr>
+          ${rows.map(e => `<tr><td class="k">${e.band}</td><td>${STYLE_NAMES[e.style]}</td><td>${e.n}</td><td>${pct(e.w, e.n)}</td></tr>`).join('')}</table>`;
+      }
       drill = `<h4>Spectate</h4>
         <div><span class="k">Camera:</span> <b>${view}</b></div>${siteInfo}
         <table class="spec"><tr class="k"><td></td><td>HP</td><td>K</td><td>HS</td><td>Acc</td><td>React</td>${site ? '<td></td>' : ''}</tr>${bots.map(row).join('')}</table>
-        ${aims}
+        ${aims}${laneInfo}
         <div class="k" style="margin-top:6px">1 / 2 ${site ? 'next blue / orange bot' : 'bot'} POV · 3 free cam · Mouse1 / Mouse2 next / previous camera · T slow motion</div>
         ${this.specView === 'free' ? `<div class="k">Fly: WASD, Space up, Ctrl down, Shift fast</div>
         <div class="k">X x-ray: <b>${this.xray ? 'on' : 'off'}</b> · L aim lines: <b>${this.losLines ? 'on' : 'off'}</b> (solid = sees an enemy) · N nav grid: <b>${this.showNav ? 'on' : 'off'}</b></div>

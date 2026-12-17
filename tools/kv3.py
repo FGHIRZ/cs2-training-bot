@@ -13,7 +13,16 @@ def parse_bytes(src, data_off, data_len):
     u1, c1, u2, c2 = H[13], H[14], H[15], H[16]
     nb2, ns2, ni2, ne2, _ty, nobj = H[17], H[18], H[19], H[20], H[21], H[22]
     start = 120
-    b1, _ = lz4_block(d[start:start+c1]); b2, _ = lz4_block(d[start+c1:start+c1+c2])
+    comp = H[0]  # 0 = uncompressed, 1 = LZ4, 2 = Zstd
+    if comp == 2:
+        import zstandard
+        zd = zstandard.ZstdDecompressor()
+        b1 = zd.decompress(d[start:start+c1], max_output_size=u1) if c1 else d[start:start+u1]
+        b2 = zd.decompress(d[start+c1:start+c1+c2], max_output_size=u2) if c2 else d[start+c1:start+c1+u2]
+    elif comp == 1:
+        b1, _ = lz4_block(d[start:start+c1]); b2, _ = lz4_block(d[start+c1:start+c1+c2])
+    else:
+        b1 = d[start:start+u1]; b2 = d[start+c1:start+c1+u2]
     assert len(b1) == u1 and len(b2) == u2
     # buffer1: bytes(strings live at end of bytes? find via int count)
     p = (nb1 + 3) & ~3
@@ -41,13 +50,19 @@ def parse_bytes(src, data_off, data_len):
     types = S(b2, p, tend-4*nblk)
     blobdata = b''
     if nblk and H[10]:
-        sizes = struct.unpack_from('<%dH' % (tail//2), b2, len(b2)-tail)
-        q = start + c1 + c2; out = bytearray()
-        for cs in sizes:
-            # large blobs are split into several LZ4 blocks of one stream: the later blocks back-reference the
-            # output of the earlier ones, so keep appending into the same output buffer
-            lz4_block(d[q:q+cs], out=out); q += cs
-        blobdata = bytes(out)
+        if comp == 2:
+            import zstandard
+            blobdata = zstandard.ZstdDecompressor().decompress(d[start+c1+c2:], max_output_size=H[10])
+        elif comp == 1 and tail:
+            sizes = struct.unpack_from('<%dH' % (tail//2), b2, len(b2)-tail)
+            q = start + c1 + c2; out = bytearray()
+            for cs in sizes:
+                # large blobs are split into several LZ4 blocks of one stream: the later blocks back-reference
+                # the output of the earlier ones, so keep appending into the same output buffer
+                lz4_block(d[q:q+cs], out=out); q += cs
+            blobdata = bytes(out)
+        else:
+            blobdata = d[start+c1+c2:start+c1+c2+H[10]]
     blobpos = [0]
     blobs = S(blobsz, 0, nblk)
     main = {'shorts': shorts2, 'bytes': bytes2, 'ints': S(ints2, 0, ni2), 'dbl': dbl2}
@@ -90,6 +105,8 @@ def parse_bytes(src, data_off, data_len):
         if t == 22:
             v = rb(st); return v - 256 if v > 127 else v
         if t == 23: return rb(st)
+        if t == 26: return 0  # UINT32_ZERO
+        if t == 27: return 1  # UINT32_ONE
         if t == 24:
             n = rb(st); sub = rtype(); return [val(sub, st) for _ in range(n)]
         if t == 25:

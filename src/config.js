@@ -175,39 +175,48 @@ export const HITGROUP_MULT = { head: 1, neck: 1, chest: 1, arm: 1, stomach: 1.25
 //   spray           sprayShape (0 rough gist .. 1 exact), sprayScaleErr (over/under-pull), sprayNoiseDeg, sprayLag
 //   fight movement  combatStrafe (chance to ADAD in a fight), strafeMinMs/strafeMaxMs (random leg length),
 //                   strafeRange (how far from the fight's start spot), counterStrafe (stop to shoot accurately)
-//   other           burstMin/Max, preaimErrorDeg (crosshair placement)
+//   firing          by range (FIRE_RANGE): far = taps, one shot every time the weapon is back to first-shot accuracy
+//                   (weapon.js tapReset), off by tapTimingErr (share of that interval, random each tap); mid = bursts
+//                   of burstMin..burstMax; close = sprays (holds until off target or empty)
+//   other           preaimErrorDeg (crosshair placement)
+//   game sense      doctrine: chance to play a fight, a hold or a peek by the doctrine (docs/GAME_THEORY.md: fight
+//                   style from the measured equilibrium, bursts by range, no mid-fight hide; lane holds that lead the
+//                   stop point and take off-angles, deep running peeks, bait then the other edge)
+// metres: spray closer than `spray`, tap farther than `tap`, burst in between
+export const FIRE_RANGE = { spray: 15, tap: 30 };
+
 export const BOT_PRESETS = {
   easy: {
     reactionMs: 480, reactionJitterMs: 90, headPreference: 0.4, complexityTolerance: 0.2,
     aimFreq: 3.5, aimFreqNear: 2.7, aimNearDeg: 6, aimDamping: 0.5, trackDelayMs: 220, anticipation: 0, aimNoiseDeg: 0.8, aimErrorPct: 0.13, errorTau: 0.35,
     sprayShape: 0.1, sprayScaleErr: 0.35, sprayNoiseDeg: 0.9, sprayLag: 1.5,
-    burstMin: 3, burstMax: 7, counterStrafe: false, preaimErrorDeg: 9,
+    burstMin: 3, burstMax: 7, tapTimingErr: 0.35, counterStrafe: false, preaimErrorDeg: 9,
     combatStrafe: 0.35, strafeMinMs: 250, strafeMaxMs: 700, strafeRange: 80,
-    clearPace: 0.75, peekStyle: 0.6, fallbackHp: 0, metaKnowledge: 0, sweepDwell: 0.45, sweepTime: 1.2,
+    clearPace: 0.75, peekStyle: 0.6, fallbackHp: 0, metaKnowledge: 0, sweepDwell: 0.45, sweepTime: 1.2, doctrine: 0.15,
   },
   medium: {
     reactionMs: 330, reactionJitterMs: 60, headPreference: 0.65, complexityTolerance: 0.35,
     aimFreq: 5, aimFreqNear: 3.9, aimNearDeg: 5, aimDamping: 0.6, trackDelayMs: 160, anticipation: 0.3, aimNoiseDeg: 0.45, aimErrorPct: 0.08, errorTau: 0.25,
     sprayShape: 0.45, sprayScaleErr: 0.22, sprayNoiseDeg: 0.5, sprayLag: 1.0,
-    burstMin: 1, burstMax: 5, counterStrafe: true, preaimErrorDeg: 5,
+    burstMin: 2, burstMax: 5, tapTimingErr: 0.2, counterStrafe: true, preaimErrorDeg: 5,
     combatStrafe: 0.6, strafeMinMs: 200, strafeMaxMs: 550, strafeRange: 100,
-    clearPace: 0.55, peekStyle: 0.45, fallbackHp: 25, metaKnowledge: 0.3, sweepDwell: 0.32, sweepTime: 2,
+    clearPace: 0.55, peekStyle: 0.45, fallbackHp: 25, metaKnowledge: 0.3, sweepDwell: 0.32, sweepTime: 2, doctrine: 0.5,
   },
   hard: {
     reactionMs: 250, reactionJitterMs: 40, headPreference: 0.85, complexityTolerance: 0.5,
     aimFreq: 6.5, aimFreqNear: 5.2, aimNearDeg: 4, aimDamping: 0.7, trackDelayMs: 110, anticipation: 0.55, aimNoiseDeg: 0.25, aimErrorPct: 0.05, errorTau: 0.18,
     sprayShape: 0.75, sprayScaleErr: 0.12, sprayNoiseDeg: 0.3, sprayLag: 0.6,
-    burstMin: 1, burstMax: 4, counterStrafe: true, preaimErrorDeg: 2.5,
+    burstMin: 2, burstMax: 4, tapTimingErr: 0.1, counterStrafe: true, preaimErrorDeg: 2.5,
     combatStrafe: 0.8, strafeMinMs: 160, strafeMaxMs: 450, strafeRange: 120,
-    clearPace: 0.4, peekStyle: 0.35, fallbackHp: 40, metaKnowledge: 0.6, sweepDwell: 0.24, sweepTime: 2.6,
+    clearPace: 0.4, peekStyle: 0.35, fallbackHp: 40, metaKnowledge: 0.6, sweepDwell: 0.24, sweepTime: 2.6, doctrine: 0.85,
   },
   pro: {
     reactionMs: 195, reactionJitterMs: 30, headPreference: 0.95, complexityTolerance: 0.65,
     aimFreq: 8, aimFreqNear: 6.6, aimNearDeg: 3, aimDamping: 0.78, trackDelayMs: 80, anticipation: 0.75, aimNoiseDeg: 0.12, aimErrorPct: 0.03, errorTau: 0.12,
     sprayShape: 0.92, sprayScaleErr: 0.06, sprayNoiseDeg: 0.15, sprayLag: 0.3,
-    burstMin: 1, burstMax: 3, counterStrafe: true, preaimErrorDeg: 1.2,
+    burstMin: 2, burstMax: 4, tapTimingErr: 0.04, counterStrafe: true, preaimErrorDeg: 1.2,
     combatStrafe: 0.9, strafeMinMs: 120, strafeMaxMs: 380, strafeRange: 140,
-    clearPace: 0.35, peekStyle: 0.3, fallbackHp: 50, metaKnowledge: 0.9, sweepDwell: 0.18, sweepTime: 3,
+    clearPace: 0.35, peekStyle: 0.3, fallbackHp: 50, metaKnowledge: 0.9, sweepDwell: 0.18, sweepTime: 3, doctrine: 1,
   },
 };
 
@@ -222,7 +231,8 @@ export const DEFAULT_SETTINGS = {
   setup: 'random',
   botRole: 'mix',
   botPreset: 'medium',
-  specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'aim' (aim calibration)
+  specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'lane' (corridor duel), 'aim' (aim calibration)
+  specRange: 'random', // corridor duel: 'close' | 'mid' | 'long' | 'random' (FIRE_RANGE bands)
   specSite: 'random', // site rounds: 'A' | 'B' | 'random'
   specTeam: 3, // site rounds: bots per side (1-5)
   specMap: 'basin', // site rounds: a map with sites (quarry: A and B, basin: one open site)

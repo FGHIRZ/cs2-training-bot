@@ -18,7 +18,7 @@ Skill parameters live in `BOT_PRESETS` in `src/config.js`. Every slider in the m
 
 ## One tick
 
-1. **Perception.** Records the target's head/chest/velocity. It sees the target only inside its view, the same as a player's screen in CS2 at 16:9 (106° wide, 74° tall, from where it looks, pitch included), plus line of sight to the head or chest. With several enemies it picks the visible one closest to its crosshair; it never reacts to one it can't see.
+1. **Perception.** Records the target's head/chest/velocity. It sees the target only inside its view, the same as a player's screen in CS2 at 16:9 (106° wide, 74° tall, from where it looks, pitch included), plus line of sight to its head, its chest or the end of a limb (upper arms, hands, upper legs, ankles). That's the **exposure lead**: a shoulder shows before the eyes can see, so whoever is nearer the corner is seen first (docs/GAME_THEORY.md law 2). With several enemies it picks the visible one closest to its crosshair; it never reacts to one it can't see.
    **Movement prediction** (`predict`, drawn in Aim calibration, used by the aim, step 5): from the last moment it saw the target (as old as its tracking delay), it plays the movement forward with the velocity it saw plus the acceleration it saw over the 0.1 s before (fading out over 0.15 s, so a stop it saw starting finishes), capped at running speed, with gravity in the air. It gives where the head is now and in 0.1 / 0.2 / 0.3 s.
 2. **Reaction.** On first sight it waits `reactionMs ± reactionJitterMs` before acting. At that moment it also rolls its intent for the fight (head with probability `headPreference`, else chest).
 3. **Movement.** `moveIntent`, then physics. The role's movement (peek, hold, jiggle) applies until the bot has reacted to an enemy; then it switches to fight movement until it loses track of it.
@@ -29,6 +29,17 @@ Skill parameters live in `BOT_PRESETS` in `src/config.js`. Every slider in the m
 
    The spring pulls the crosshair there.
 6. **Fire.** It shoots when the crosshair is within the target's angular size of where the bot *believes* it should aim, and the bot is slow enough to be accurate. Its beliefs can be wrong (flick error, wrong spray model), and that's where misses come from. Once a burst has started it keeps the trigger down unless it's clearly off target.
+   **How it fires depends on range** (picked when it starts shooting; `FIRE_RANGE` in `config.js`):
+
+   | Range | Mode | What it does |
+   |---|---|---|
+   | over 30 m | tap | one shot, then waits for the weapon to be back to first-shot accuracy (`tapReset` in `weapon.js`: AK-47 0.37 s, M4A4 0.34 s, Desert Eagle 0.81 s), off by `tapTimingErr` (random each tap: Pro ±4%, Hard ±10%, Medium ±20%, Easy ±35%; kept between 60% and 200% of the reset, so a tap never turns into a burst). Early = a less accurate shot, late = slower |
+   | 15–30 m | burst | `burstMin`..`burstMax` shots, then a 0.22–0.42 s pause |
+   | under 15 m | spray | holds until it's clearly off target, the target dies or the magazine is empty |
+
+   A burst or spray it lets go of (no shot for 1.5 fire intervals) is over: the next shot decides again from the range then.
+
+   **Doctrine fights** (`combat.doc`, below) never wait for the full accuracy reset. Far: single shots about 150 ms apart. Mid: bursts of 2–3 with about 250 ms between them. Close: spray, as above. This is the measured fastest kill (research/RESULTS.md §2–3).
 
 ## Movement complexity (perception.js)
 
@@ -68,7 +79,60 @@ A bot's random habits are drawn once when the bot is created, so it keeps its "p
 
 ## Fight movement (movement.js)
 
-When a fight starts, the bot rolls `combatStrafe` to decide whether it strafes (ADAD) or stands and shoots.
+When a fight starts, the bot picks a **fight style** for the range it's at. The ranges are the same as for firing (`FIRE_RANGE`), so movement matches how it shoots. `combatStrafe` is the chance it picks one of the moving styles over the stiller one.
+
+| Range | Moving styles | Still style |
+|---|---|---|
+| close (under 15 m, sprays) | **sweep**: runs sideways and shoots while running, inaccurate but close · **crouch-walk around**: crouches and walks around the enemy while spraying | **crouch and spray**: stops, crouches, empties the magazine |
+| mid (15–30 m, bursts) | **ADAD, burst at each stop** · **side step, crouch burst**: one step to the side, stop, crouch, burst; if the enemy is still alive it stands and ADADs back the other way | side step, crouch burst |
+| long (over 30 m, taps) | **small ADAD**: short steps, a tap at each stop | **crouch and tap** |
+
+**Threat** (`bot.threat`, `index.js`): how much the enemy is aiming at the bot, 0 to 1. It is 1 when the enemy's crosshair is on its body and 0 beyond about 6 body widths (or when the enemy can't see it). The bot reads it with its own tracking delay.
+- **Step length:** ADAD steps get shorter the more it's aimed at (×1.2 at no threat down to ×0.4 at full threat).
+- **Dodge:** when the enemy's aim gets on it (threat over 0.6) while it's stopped to shoot, it dodges, but only once it has at least one bullet off: it always tries to keep its shot. Half the time it crouches and keeps shooting; half the time it moves off and drops the rest of the burst.
+
+Spectate → Watch → **Corridor duel** puts two bots behind cover walls in a 25 m-wide corridor (`lane` map) at a chosen range: one peeks, the other holds or peeks too (main.js `startLaneRound`). The panel shows each bot's role, attention, style and threat live, plus a win-rate table per style.
+
+### Never hold in the open
+A bot about to hold an angle checks its spot: is there cover a step away (a spot within 64 u its angle can't see)? If not, it walks to the nearest spot within 320 u that still sees its angle and has cover a step away, and holds from there (`movement.js` `cornerSpot`; results are cached per spot). This applies to duel-setup and corridor holders (role `hold`) and to site-round holds (`behaviors/hold.js`, state "moving to a corner"). After a fight or after hiding, a holder walks back to that spot.
+
+### Fight, hide or dodge
+When a fight starts (the bot has just reacted to an enemy), it estimates who lands the kill first (`movement.js` `decide`):
+
+- **Kill time:** for each side, a flick from where its crosshair is to the target (longer for a bigger angle, faster with a faster aim spring). It adds about 120 ms to stop first if it's moving too fast to be accurate. It adds about 100 ms for a few more bullets, unless the crosshair is already on the head (one tap).
+- **Inputs:** its own time uses its crosshair-to-the-enemy's-head angle. The enemy's uses the enemy's crosshair-to-my-chest angle, read from its model; it assumes the enemy aims as fast as it does.
+- **Error:** its read is off by up to about ±60 ms, less for a better bot (`preaimErrorDeg`).
+- **Ahead, or within 40 ms:** it fights. A holder with its crosshair well placed usually is.
+- **Behind:** it hides at the nearest spot it can reach in about 0.6 s where the enemy can't see its head or chest (`findCover`, rings 32 u apart), without shooting. If it is still seen after 1.2 s, it fights it out.
+- **Behind with no cover in reach:** it dodges, with a moving fight style that changes direction at once.
+
+A bot caught walking in the open with its crosshair elsewhere usually hides or dodges. A wide peek throws the holder's crosshair off, so the holder is the one at a disadvantage.
+
+### The doctrine (`doctrine`, docs/GAME_THEORY.md)
+`doctrine` is the chance (each fight, and each corridor round) that the bot plays by the measured game style. Presets: Easy 15%, Medium 50%, Hard 85%, Pro 100%. A doctrine fight:
+
+- **Commits.** Behind in the race, it hides only if cover is one step away (64 u). Otherwise it fights it out: no long run to cover, no dodge. Turning away mid-race lost 18 points in the lab.
+- **Fights with the equilibrium style.** From 10 m out it uses side step, stop, crouch-burst, reverse. Closer, it mixes side step 58%, crouch-walk around 31% and crouch on contact 11%.
+- **Fires by range** as above.
+
+In the corridor duel a doctrine round also changes how it holds and peeks (see the main README).
+
+### Attention (before it sees anyone)
+A bot can't aim at an enemy it doesn't see. On spawn it holds an angle: the spot its setup gives it (`lookAt`) or one of its watch spots (`watch`, where an enemy could show up), never the enemy itself. Only three things move its crosshair before it sees someone (`index.js` `notice` / `attend`):
+
+| Cause | What happens | Direction error | Distance error |
+|---|---|---|---|
+| Sweep | with several watch spots, it holds one for 1.2–4 s, then sweeps to another | the round's pre-aim error | — |
+| Shot at | a bullet hits it or passes within 80 u: it turns to the shooter (main.js `shotNoise`) | 4° | 15% |
+| Gunshot heard | any enemy shot within 3000 u | 7° | 25% |
+| Footsteps heard | an enemy running (over 55% of its weapon's max speed; walking is silent) within 1100 u | 12° | 30% |
+
+- **Errors:** the errors are scaled by `preaimErrorDeg` / 3, so weaker bots guess worse.
+- **Reaction:** it turns after a reaction time, 1.3× longer for a noise than for a bullet.
+- **Priority:** a louder cause (shot > gunshot > steps) isn't overridden by a quieter one for 0.8 s.
+- **After turning:** it keeps its crosshair there for 3.5 s (2 s for steps), with no sweeping, and site-round behaviours don't move it. Then it goes back to its angle, or sweeps on.
+
+The rest of this section describes how ADAD works:
 
 - **Strafing:** it runs sideways relative to the enemy and reverses after a random leg time. Leg times are log-uniform between `strafeMinMs` and `strafeMaxMs`: mostly short, sometimes long, so the rhythm can't be read.
 - **When it shoots:** each reversal passes through a moment slow enough to be accurate. That's when the fire check lets a shot out, so the bot shoots at the stop of a strafe.

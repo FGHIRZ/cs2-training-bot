@@ -1,7 +1,7 @@
 import * as THREE from '../three.js';
 import { Body, anglesTo, angleDiff, randn } from '../physics.js';
-import { WeaponState } from '../weapon.js';
-import { WEAPONS, MOVE, AIM_PUNCH } from '../config.js';
+import { WeaponState, tapReset } from '../weapon.js';
+import { WEAPONS, MOVE, AIM_PUNCH, FIRE_RANGE, UNITS_PER_M } from '../config.js';
 import { HitboxRig } from '../hitboxes.js';
 import { Perception } from './perception.js';
 import { rollIntent, chooseAimPart } from './targeting.js';
@@ -75,7 +75,8 @@ export class Bot {
     this.seenAt = null; this.lastSeen = -10; this.reactAt = Infinity;
     this.engaged = false;
     this.combat = null;
-    this.burstLeft = 0; this.burstPauseUntil = 0;
+    this.burstLeft = 0; this.burstPauseUntil = 0; this.burstCount = 0;
+    this.threat = 0; this.stylesUsed = new Set();
     this.moveStart = this.game.now + (opts.delay ?? 0);
     this.waitUntil = 0;
     this.strafeDir = Math.random() < 0.5 ? -1 : 1;
@@ -87,9 +88,16 @@ export class Bot {
     this.aimPart = 'chest'; this.intent = 'chest';
     // crosshair placement: keep aiming at where the enemy is expected (a point, so the aim follows it while walking),
     // off by a fixed pre-aim error for the round
-    this.preaimPoint = (opts.lookAt || this.foe().eyePos()).clone();
+    // watch: the spots where an enemy could show up (map knowledge, not where it is): it holds one and now and then
+    // sweeps its crosshair to another (attention below)
+    this.watch = opts.watch || null;
+    this.lane = opts.lane || null; this.peekWalk = false; this.noSlow = false; this.pausedAt = null; this.plans = []; this.cornerDone = false; this.cornered = false; // corridor duel (main.js startLaneRound)
+    this.preaimPoint = (opts.lookAt || this.watch?.[0] || this.foe().eyePos()).clone();
     const e = this.p.preaimErrorDeg ?? 3;
     this.preaimOff = { y: randn() * e, p: randn() * e * 0.4 };
+    this.basePreaim = this.preaimPoint.clone(); // its angle, to go back to after a noise
+    this.alert = null; this.focusUntil = 0; this.nextStepHear = 0; this.attn = 'holds its angle';
+    this.nextSweep = this.game.now + (opts.delay ?? 0) + 1.5 + Math.random() * 2;
     const a = anglesTo(this.eyePos(), this.preaimPoint);
     this.yaw = a.yaw + this.preaimOff.y;
     this.pitch = a.pitch + this.preaimOff.p;
@@ -152,7 +160,7 @@ export class Bot {
       if (this.seenAt === null) {
         this.seenAt = now;
         this.reactAt = now + Math.max(80, P.reactionMs + randn() * P.reactionJitterMs) / 1000;
-        this.intent = rollIntent(P);
+        this.intent = this.lab?.intent || rollIntent(P);
         this.engaged = true;
       }
       this.lastSeen = now;
@@ -164,6 +172,7 @@ export class Bot {
       if (last) { this.preaimPoint = last; this.preaimOff = { y: 0, p: 0 }; }
     }
     if (hostile) per.updateComplexity(dt, now);
+    this.updateThreat(dt, tgt, sees);
     // ---- threat map: what it sees and hears
     if (this.know && hostile) {
       // with several enemies alive, a sighting mustn't wipe out where the others may be
@@ -176,15 +185,17 @@ export class Bot {
       this.know.update(this, now);
     }
 
+    if (hostile && !sees) this.attend(now);
+
     // ---- movement: fights use the fight movement; otherwise the role, or the behaviour on site rounds
     const fighting = this.seenAt !== null && now >= this.reactAt;
     let m;
     if (this.role === 'nav' && this.behavior && !fighting && !g.frozen) {
       const b = this.behavior.tick(this, now, dt);
       m = b.move;
-      if (b.aim && !sees) this.preaimPoint.copy(b.aim);
+      if (b.aim && !sees && now >= this.focusUntil) this.preaimPoint.copy(b.aim);
     } else m = moveIntent(this, now, sees);
-    if (this.role === 'nav') this.body.duckTick(!!m.crouch, dt);
+    this.body.duckTick(!!m.crouch || !!this.lab?.crouch, dt); // lab.crouch: research/ experiments, stays crouched
     // the walk key (linear moving-inaccuracy curve) for every bot, like the player: explicit when the move says so,
     // otherwise any move at or below the CS2 walk speed (0.52 × weapon max speed)
     this.body.walking = m.walk !== undefined ? !!m.walk : (m.speed > 0 && m.speed <= this.weapon.def.maxSpeed * MOVE.walkScale + 0.01);
@@ -197,7 +208,7 @@ export class Bot {
     this.trigger = false;
     const eye = this.eyePos();
     const recoil = this.spray.estimate(this.weapon.recoilIdx, P, dt);
-    let ty, tp, tol = 0;
+    let ty, tp, tol = 0, dist = 0;
     let pt = null;
     if (reacted) { this.aimPart = chooseAimPart(this.aimPart, this.intent, per.complexity, P); pt = per.perceived(this.aimPart, now, P); }
     // where the bot WANTS to aim: the enemy's head / chest as it perceives it (delayed), or its pre-aim spot. The motor
@@ -206,7 +217,7 @@ export class Bot {
     if (pt) {
       const a = anglesTo(eye, pt);
       ty = a.yaw; tp = a.pitch;
-      const dist = pt.distanceTo(eye);
+      dist = pt.distanceTo(eye);
       tol = Math.atan((this.aimPart === 'head' ? 4.3 : 9) * 1.6 / dist) * 180 / Math.PI + 0.25;
     } else {
       const a = anglesTo(eye, this.preaimPoint);
@@ -228,15 +239,122 @@ export class Bot {
       const spraying = this.burstLeft > 0 && this.weapon.recoilIdx > 0.5;
       const win = spraying ? tol * 3 + 1.5 : tol;
       const onTarget = Math.abs(angleDiff(ty, this.yaw)) < win && Math.abs(tp - this.pitch) < win;
-      const steady = !P.counterStrafe || this.weapon.isAccurate(this.body) || this.weapon.recoilIdx > 0.5;
-      if ((this.trigger = steady && now >= this.burstPauseUntil) && onTarget && this.weapon.canFire(now)) {
-        if (this.burstLeft <= 0) this.burstLeft = P.burstMin + Math.floor(Math.random() * (P.burstMax - P.burstMin + 1));
+      // run-and-gun styles (fightMove: sweep, crouch-walk around) shoot while moving, inaccurate or not
+      const steady = !P.counterStrafe || this.combat?.runGun || this.weapon.isAccurate(this.body) || this.weapon.recoilIdx > 0.5;
+      if ((this.trigger = steady && !this.combat?.noFire && now >= this.burstPauseUntil) && onTarget && this.weapon.canFire(now)) {
+        // a burst or spray it let go of (off target for a moment) is over: decide again for the range it's at now,
+        // so leftover shots from a close-range spray are never fired at a far target
+        if (this.burstLeft > 0 && now - this.weapon.lastShot > this.weapon.def.fireInterval * 1.5) this.burstLeft = 0;
+        // the target got out to tap range mid-burst: stop the burst, tap instead
+        if (!this.lab?.fire && this.burstLeft > 0 && this.fireMode !== 'tap' && dist / UNITS_PER_M >= FIRE_RANGE.tap) { this.burstLeft = 0; this.fireMode = 'tap'; this.burstPauseUntil = now + this.burstPause(); this.trigger = false; return; }
+        if (this.burstLeft <= 0) this.startBurst(dist / UNITS_PER_M);
         if (this.weapon.recoilIdx < 0.5) this.spray.newSpray(P);
         g.botFire(this, now);
-        if (--this.burstLeft <= 0) this.burstPauseUntil = now + 0.22 + Math.random() * 0.2;
+        if (--this.burstLeft <= 0) this.burstCount++;
+        if (this.burstLeft <= 0) this.burstPauseUntil = now + (this.lab?.fire?.pause ?? this.burstPause());
         if (this.weapon.ammo <= 0) this.weapon.startReload(now);
       }
     }
+  }
+
+  // ---- Attention. A bot can't aim at an enemy it doesn't see, so what moves its crosshair before it sees one is:
+  //   sweep    it holds one of its watch spots (where an enemy could show up) and now and then sweeps to another
+  //   shot at  a bullet hits it or passes close: it turns to where it came from (like the damage indicator)
+  //   hearing  a gunshot (up to 3000 u) or running footsteps (up to 1100 u; walking is silent): it turns to the noise
+  // (on spawn it holds its angle: the spot its role or setup gives it, never the enemy itself)
+  // Each is a guess, off in direction and distance (more for a noise than for a bullet, and more for a weaker bot:
+  // scaled by preaimErrorDeg), and it takes the bot a reaction time to turn. After a shot or a noise it keeps its
+  // crosshair there for a few seconds (no sweeping, and site-round behaviours don't move it).
+  notice(kind, pos, now) {
+    if (!this.alive || this.passive || this.seenAt !== null || this.game.frozen) return;
+    const pri = { step: 1, gun: 2, shot: 3 }[kind];
+    if (this.alert && !this.alert.done && this.alert.pri >= pri) return; // already turning to something as loud
+    if (this.alert && now - this.alert.t < 0.8 && this.alert.pri > pri) return;
+    const P = this.p, eye = this.eyePos(), sk = (P.preaimErrorDeg ?? 3) / 3;
+    const v = pos.clone().sub(eye), h = Math.hypot(v.x, v.z);
+    if (h < 1) return;
+    const err = { step: 12, gun: 7, shot: 4 }[kind] * sk, derr = { step: 0.3, gun: 0.25, shot: 0.15 }[kind];
+    const yawErr = randn() * err * Math.PI / 180;
+    const k = Math.max(0.4, 1 + randn() * derr * sk);
+    const c = Math.cos(yawErr), s = Math.sin(yawErr);
+    const point = new THREE.Vector3(eye.x + (v.x * c + v.z * s) * k, pos.y + randn() * 6 * sk, eye.z + (-v.x * s + v.z * c) * k);
+    const react = Math.max(0.1, (P.reactionMs * (kind === 'shot' ? 1 : 1.3) + randn() * P.reactionJitterMs) / 1000);
+    this.alert = { kind, pri, t: now, at: now + react, point, done: false };
+  }
+  attend(now) {
+    const al = this.alert;
+    if (al && !al.done && now >= al.at) {
+      al.done = true;
+      this.preaimPoint = al.point; this.preaimOff = { y: 0, p: 0 };
+      this.focusUntil = now + (al.kind === 'step' ? 2 : 3.5);
+      this.attn = { step: 'heard footsteps', gun: 'heard a shot', shot: 'shot at' }[al.kind];
+    }
+    // done looking at the noise: back to its angle (bots with watch spots sweep back instead, below)
+    if (al?.done && !al.over && now >= this.focusUntil) {
+      al.over = true;
+      if (!this.watch && now - this.lastSeen > 3) { this.preaimPoint = this.basePreaim.clone(); this.attn = 'holds its angle'; }
+    }
+    // footsteps of an enemy running (any enemy: it hears what it doesn't see)
+    if (now >= this.nextStepHear && !this.lab?.deaf) {
+      this.nextStepHear = now + 0.4;
+      for (const f of this.enemies || [this.foe()]) {
+        if (!f?.alive || !f.body.onGround || f.body.speed2d <= 0.55 * f.weapon.def.maxSpeed) continue;
+        if (f.body.pos.distanceTo(this.body.pos) < 1100) { this.notice('step', f.eyePos(), now); break; }
+      }
+    }
+    // natural sweep between the watch spots
+    if (this.watch?.length > 1 && now >= this.nextSweep && now >= this.focusUntil && (!al || al.done)) {
+      const i = this.watch.indexOf(this.watchCur ?? this.watch[0]);
+      let j = Math.floor(Math.random() * (this.watch.length - 1)); if (j >= i) j++;
+      this.watchCur = this.watch[j];
+      this.preaimPoint = this.watchCur.clone();
+      const e = this.p.preaimErrorDeg ?? 3;
+      this.preaimOff = { y: randn() * e, p: randn() * e * 0.4 };
+      this.nextSweep = now + 1.2 + Math.random() * 2.8;
+      this.attn = 'sweeps';
+    }
+  }
+
+  // Threat: how much the enemy is aiming at me, 0..1. 1 = its crosshair is on my body; 0 = more than about 6 body
+  // widths away (or it can't see me). The bot reads it with its own tracking delay (smoothed over trackDelayMs),
+  // and fightMove dodges on it (bot/movement.js).
+  updateThreat(dt, tgt, sees) {
+    let raw = 0;
+    if (sees && tgt.alive && tgt.yaw !== undefined) {
+      const eye = tgt.eyePos(), me = this.chestPos(), a = anglesTo(eye, me);
+      const err = Math.hypot(angleDiff(a.yaw, tgt.yaw), a.pitch - tgt.pitch);
+      const size = Math.atan(16 / Math.max(1, eye.distanceTo(me))) * 180 / Math.PI; // half my body width
+      raw = Math.max(0, Math.min(1, 1 - (err - size) / (5 * size)));
+    }
+    const tau = Math.max(0.03, (this.p.trackDelayMs ?? 120) / 1000);
+    this.threat += (raw - this.threat) * (1 - Math.exp(-dt / tau));
+  }
+
+  // How it fires, picked by range when it starts shooting (config.js FIRE_RANGE): far = one tap, mid = a burst of
+  // burstMin..burstMax, close = a spray (holds the trigger until it's clearly off target or the magazine is empty).
+  // A fight played by the doctrine (combat.doc, docs/GAME_THEORY.md law 5) never waits for the full accuracy reset:
+  // bullets 2-3 keep ~60% / 45% of the first one's chance, so far = single shots ~150 ms apart, mid = bursts of 2-3
+  // with ~250 ms between them (research/RESULTS.md §2-3).
+  startBurst(m) {
+    const P = this.p, f = this.lab?.fire; // research/ experiments: forced { len, pause }
+    if (f) { this.fireMode = f.len === 1 ? 'tap' : f.len >= 30 ? 'spray' : 'burst'; this.burstLeft = f.len; return; }
+    this.fireMode = m >= FIRE_RANGE.tap ? 'tap' : m >= FIRE_RANGE.spray ? 'burst' : 'spray';
+    const doc = this.combat?.doc;
+    this.burstLeft = this.fireMode === 'tap' ? 1
+      : this.fireMode === 'burst' ? (doc ? 2 + (Math.random() < 0.5 ? 1 : 0) : P.burstMin + Math.floor(Math.random() * (P.burstMax - P.burstMin + 1)))
+        : this.weapon.def.mag;
+  }
+  // pause after a tap or a burst
+  burstPause() {
+    if (this.combat?.doc) return (this.fireMode === 'tap' ? 0.15 : 0.25) * Math.max(0.7, 1 + randn() * (this.p.tapTimingErr ?? 0.1));
+    return this.fireMode === 'tap' ? this.tapWait() : 0.22 + Math.random() * 0.2;
+  }
+  // wait before the next tap: the weapon's reset time (back to first-shot accuracy, weapon.js tapReset), off by
+  // tapTimingErr: a good bot times it well, a bad one is early (inaccurate shot) or late (slow) at random. Never
+  // under 60% of the reset (or it would just be a burst) nor over twice it.
+  tapWait() {
+    const r = tapReset(this.weapon.def), e = this.p.tapTimingErr ?? 0.15;
+    return Math.max(this.weapon.def.fireInterval * 2, r * Math.min(2, Math.max(0.6, 1 + randn() * e)));
   }
 
   // capsules at the current simulation state, for hit tests
