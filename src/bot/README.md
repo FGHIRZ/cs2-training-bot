@@ -28,7 +28,8 @@ Skill parameters live in `BOT_PRESETS` in `src/config.js`. Every slider in the m
    - minus the recoil as the bot remembers it (`spray.js`).
 
    The spring pulls the crosshair there.
-6. **Fire.** It shoots when the crosshair is within the target's angular size of where the bot *believes* it should aim, and the bot is slow enough to be accurate. Its beliefs can be wrong (flick error, wrong spray model), and that's where misses come from. Once a burst has started it keeps the trigger down unless it's clearly off target.
+   **It aims at what it can see** (`visiblePart`): if the head or chest it wants is behind cover (no line of sight as it saw it), it aims at the nearest visible part instead: chest → stomach → shoulders → head → pelvis → shins → feet (from the head: chest first). It keeps that part while it stays visible, so the aim doesn't flicker. Against the old aim (shooting the wall in front of a hidden chest) it wins 58% (300 corridor duels, Hard vs Hard).
+6. **Fire.** It shoots when the crosshair is within the target part's angular size of where the bot *believes* it should aim, and the bot is slow enough to be accurate. A burst already under way may finish; a new tap or burst always waits until it is accurate again, and a bot that is mid-burst when a fight starts finishes it before stepping out (in 300 duels: no shots on the move outside run-and-gun styles; your demos had 38 in 263). Its beliefs can be wrong (flick error, wrong spray model), and that's where misses come from. Once a burst has started it keeps the trigger down unless it's clearly off target.
    **How it fires depends on range** (picked when it starts shooting; `FIRE_RANGE` in `config.js`):
 
    | Range | Mode | What it does |

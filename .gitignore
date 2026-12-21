@@ -4,3 +4,5 @@ extract/
 __pycache__/
 *.pyc
 .claude/settings.local.json
+# duel demos (src/demo.js): your own games, large; not committed unless you choose to
+research/demos/

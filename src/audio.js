@@ -168,6 +168,65 @@ export class Sound {
       Slideback: 0.7, Slideforward: 0.7, Draw: 0.5, BoltForward_Q: 0.6, BoltBack_Q: 0.6, WeaponMove1: 0.4 }[kind]) ?? 0.65;
     this._play(buf, pos, gain, 0.97 + Math.random() * 0.06);
   }
+  // ---- the bomb (Bomb site mode). Original synthesized sounds, positional and carrying far (refDistance 12 m):
+  // everyone on the small site maps hears them, louder the closer they are.
+  _far(pos) {
+    const out = this._out(pos);
+    if (pos && out.refDistance !== undefined) { out.refDistance = 12; out.rolloffFactor = 0.8; }
+    return out;
+  }
+  _tone(freq, dur, vol, type, pos, at = 0, slideTo = null) {
+    const c = this.ctx, t = c.currentTime + at;
+    const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this._far(pos)); o.start(t); o.stop(t + dur + 0.02);
+  }
+  _noise(dur, vol, pos, at = 0, type = 'bandpass', freq = 1200, q = 1, freqTo = null) {
+    const c = this.ctx, t = c.currentTime + at, src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (freqTo) f.frequency.exponentialRampToValueAtTime(freqTo, t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(this._far(pos)); src.start(t); src.stop(t + dur + 0.02);
+  }
+  // someone starts planting: a bag rustle, then a code typed on the keypad (played once per attempt, so a
+  // let-go is a fake)
+  plantStart(pos) {
+    if (!this.ctx) return;
+    this._noise(0.35, 0.5, pos, 0, 'bandpass', 900, 0.8, 400);
+    const keys = [1320, 1180, 1480, 1240, 1400, 1100, 1560];
+    keys.forEach((k, i) => this._tone(k, 0.07, 0.35, 'square', pos, 0.35 + i * 0.27));
+  }
+  // planted: an armed chirp (two rising tones and a long one)
+  planted(pos) {
+    if (!this.ctx) return;
+    this._tone(700, 0.12, 0.45, 'square', pos, 0, 1100);
+    this._tone(900, 0.12, 0.45, 'square', pos, 0.15, 1500);
+    this._tone(1700, 0.5, 0.35, 'sine', pos, 0.32);
+  }
+  // someone starts defusing: a case snapping open and a tool on the wires
+  defuseStart(pos) {
+    if (!this.ctx) return;
+    this._noise(0.06, 0.8, pos, 0, 'highpass', 2500, 1);
+    this._noise(0.05, 0.6, pos, 0.12, 'highpass', 3000, 1);
+    this._noise(0.6, 0.25, pos, 0.25, 'bandpass', 4200, 4, 2600);
+  }
+  defused(pos) {
+    if (!this.ctx) return;
+    this._tone(1500, 0.18, 0.4, 'square', pos, 0, 600);
+    this._tone(500, 0.3, 0.35, 'sine', pos, 0.2);
+  }
+  // the bomb's timer beep (main.js makes it come faster as the timer runs out)
+  bombBeep(pos, urgent = false) {
+    if (!this.ctx) return;
+    this._tone(urgent ? 2600 : 2200, urgent ? 0.06 : 0.1, 0.5, 'sine', pos);
+  }
+  explode(pos) {
+    if (!this.ctx) return;
+    this._noise(2.2, 1.2, pos, 0, 'lowpass', 1800, 0.7, 120);
+    this._tone(90, 1.4, 0.9, 'sine', pos, 0, 30);
+  }
+
   kill() { this._beep(660, 0.08, 0.15, 'triangle'); setTimeout(() => this._beep(990, 0.12, 0.15, 'triangle'), 70); }
   roundStart() { this._beep(520, 0.15, 0.12, 'sine'); }
 

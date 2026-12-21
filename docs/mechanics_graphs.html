@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS2 — Shooting &amp; Movement Mechanics Graphs</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #121826;
+    --panel-2: #0f1420;
+    --border: #253046;
+    --text: #e8edf5;
+    --muted: #93a0b4;
+    --faint: #647086;
+    --blue: #58a6ff;
+    --amber: #f2b84b;
+    --red: #ff6b81;
+    --green: #49d69b;
+    --violet: #b392f0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.45; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+  h1 { font-size: clamp(22px, 3vw, 32px); margin: 0 0 4px; letter-spacing: -0.02em; font-weight: 700; }
+  .sub { color: var(--muted); font-size: 13.5px; max-width: 800px; }
+  .sub a { color: var(--blue); text-decoration: none; }
+  .sub a:hover { text-decoration: underline; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted);
+    border: 1px solid var(--border); background: var(--panel); border-radius: 999px; padding: 5px 12px; white-space: nowrap;
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+  .toc a {
+    font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border);
+    background: #0f1420; border-radius: 999px; padding: 5px 11px; transition: .12s;
+  }
+  .toc a:hover { color: var(--text); border-color: #3a4a66; }
+
+  .card {
+    background: linear-gradient(180deg, #131a29 0%, #101623 100%);
+    border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px;
+  }
+  .card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .kicker { font-size: 10.5px; text-transform: uppercase; letter-spacing: .11em; color: var(--blue); font-weight: 650; margin-bottom: 3px; }
+  .card h2 { font-size: 17px; margin: 0 0 3px; letter-spacing: -0.015em; font-weight: 660; }
+  .card .desc { font-size: 12.5px; color: var(--muted); max-width: 720px; }
+  .card .desc code { color: #cbd6e8; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  label.ctl { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  select {
+    background: #0c111b; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 28px 6px 10px; font-size: 12.5px; outline: none; color: var(--text); font: inherit;
+  }
+  select:focus { border-color: var(--blue); }
+  .legend { display: flex; flex-wrap: wrap; gap: 7px 17px; font-size: 12px; color: var(--muted); margin: 4px 0 4px; padding-left: 2px; }
+  .legend .item { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 22px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.dashed { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); height: 3px; }
+  .chart-wrap { position: relative; width: 100%; }
+  .chart-wrap svg { width: 100%; height: auto; display: block; user-select: none; }
+  .tooltip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity .08s;
+    background: rgba(10, 14, 22, .97); border: 1px solid #33415b; border-radius: 10px;
+    padding: 9px 11px; font-size: 12px; min-width: 190px; max-width: 320px; z-index: 5;
+    box-shadow: 0 10px 28px rgba(0,0,0,.45);
+  }
+  .tooltip .tt-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 6px; }
+  .tooltip .tt-row { display: flex; align-items: center; gap: 7px; justify-content: space-between; margin: 3px 0; }
+  .tooltip .tt-left { display: inline-flex; align-items: center; gap: 6px; color: #cfd8e6; }
+  .tooltip .tt-val { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .tooltip .mini-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 8px; }
+
+  .stat-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+  .chip {
+    background: #0c111b; border: 1px solid #202b40; border-radius: 10px; padding: 6px 10px;
+    font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: baseline; gap: 6px;
+  }
+  .chip b { color: var(--text); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .chip .cdot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 1px; align-self: center; }
+
+  pre.formula {
+    margin: 10px 0 0; padding: 12px 14px; background: #0a0e16; border: 1px solid #1f2a3d; border-radius: 11px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 11.5px; line-height: 1.6; color: #cbd6e8; overflow-x: auto; white-space: pre;
+  }
+  pre.formula .c { color: var(--faint); }
+  pre.formula .f { color: var(--blue); }
+  pre.formula .n { color: var(--amber); }
+  .notes { font-size: 12px; color: var(--muted); margin: 10px 0 0; padding-left: 18px; }
+  .notes li { margin: 4px 0; }
+  .notes b { color: #cfd8e6; font-weight: 600; }
+  .notes code { color: #cbd6e8; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+  .src { font-size: 11px; color: var(--faint); margin-top: 9px; }
+  .src code { color: #8e9bb0; font-family: ui-monospace, Consolas, monospace; }
+
+  footer { margin-top: 10px; font-size: 11.5px; color: var(--faint); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>CS2 — Shooting &amp; Movement Mechanics</h1>
+      <div class="sub">
+        Interactive graphs reconstructed from
+        <a href="https://github.com/Hanzkii/cs2-reverse" target="_blank" rel="noopener">Hanzkii/cs2-reverse</a>
+        (<code>game/client/movement.cpp</code>, <code>game/client/weapon_accuracy.cpp</code>,
+        <code>game/server/hit_registration_damage.cpp</code>, <code>game/server/bullet_penetration.cpp</code>)
+        with real weapon VData from CS2 game files.
+        <a href="spread_vs_velocity.html">← Velocity → spread graph</a><br>
+        <span style="color:#647086">Scenario note: strafing/turning graph values use cs2-reverse's assumed defaults (on, 1°, 0.90). Public CS2 convar dumps list both disabled by default, turning angle_min 4° / decay 0.8, strafing bias 0.5 / scale 0.1.</span>
+      </div>
+    </div>
+    <div class="badge"><span class="dot"></span> 7 mechanics · live controls</div>
+  </header>
+
+  <nav class="toc">
+    <a href="#m1">Counter-strafe</a>
+    <a href="#m2">Jump arc</a>
+    <a href="#m3">Spray recovery</a>
+    <a href="#m4">Aim punch</a>
+    <a href="#m5">Turning inaccuracy</a>
+    <a href="#m6">Damage falloff</a>
+    <a href="#m7">Wall penetration</a>
+  </nav>
+
+  <!-- 1. Movement / counter-strafe -->
+  <section class="card" id="m1">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Movement · 64 Hz Ground Physics</div>
+        <h2>Counter-strafe: speed &amp; time to accuracy</h2>
+        <div class="desc">Hold W to full speed, then either release the keys (<code>Friction</code> only) or press the opposite key (<code>Friction + Accelerate</code>). The green zone is below the <code>0.34 × maxSpeed</code> weapon deadzone where movement inaccuracy is zero.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Weapon <select id="moveWeapon"></select></label>
+      </div>
+    </div>
+    <div class="legend" id="moveLegend"></div>
+    <div class="chart-wrap" id="moveWrap">
+      <svg id="moveSvg"></svg>
+      <div class="tooltip" id="moveTip"></div>
+    </div>
+    <div class="stat-row" id="moveStats"></div>
+    <ul class="notes">
+      <li><b>Counter-strafing is ~2.5× faster to accuracy</b> than letting go: you leave the deadzone in a fraction of the time (AK-47: ~0.068 s vs ~0.174 s after the key change).</li>
+      <li>The reconstructed <code>Accelerate</code> multiplies acceleration by <code>maxSpeed / 250</code>; at 64 Hz with <code>sv_friction = 5.2</code>, AK-47 settles around <code>195 u/s</code> instead of its 215 wishspeed. The graph follows the repo code exactly (including <code>sv_stopspeed = 100</code> from <code>movement.cpp</code>).</li>
+      <li>Once inside the deadzone, the remaining cone is just the standing base: <code>atan(stand + spread)</code> ≈ 0.40° for AK-47.</li>
+    </ul>
+    <div class="src">Source: <code>game/client/movement.cpp</code> — <code>Friction</code>, <code>Accelerate</code>, <code>WalkMove</code>; <code>weapon_accuracy.cpp</code> — <code>GetInaccuracy</code></div>
+  </section>
+
+  <!-- 2. Jump arc -->
+  <section class="card" id="m2">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Movement + Accuracy · Airborne</div>
+        <h2>Jump arc &amp; airborne inaccuracy</h2>
+        <div class="desc">A standing jump: height (left axis) and cone half-angle (right axis) over time. While airborne the penalty target jumps to <code>stand + inaccuracyJump</code>, plus an extra <code>jumpApex → jumpInitial</code> term driven by vertical speed. After landing it decays exponentially with <code>recoveryTimeStand</code>.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Weapon <select id="jumpWeapon"></select></label>
+      </div>
+    </div>
+    <div class="legend" id="jumpLegend"></div>
+    <div class="chart-wrap" id="jumpWrap">
+      <svg id="jumpSvg"></svg>
+      <div class="tooltip" id="jumpTip"></div>
+    </div>
+    <div class="stat-row" id="jumpStats"></div>
+    <ul class="notes">
+      <li><b>Jumping is wildly inaccurate even for one tick:</b> the base target alone includes the whole <code>inaccuracyJump</code> value (e.g. 0.14076 for AK-47).</li>
+      <li>At the apex (<code>|vz| ≤ 200 u/s</code>) only <code>inaccuracyJumpApex</code> is added on top; away from apex, <code>jumpInitial</code> is interpolated linearly up to <code>|vz| = 800</code>.</li>
+      <li>Landing recovery uses <code>exp(−(ln 10 / τ)·dt)</code>: one <code>τ</code> after landing, the excess penalty is reduced ~90%. The graph assumes no horizontal speed and no landing impulse (the reconstructed <code>weapon_accuracy.cpp</code> does not add <code>inaccuracyLand</code> to the penalty state).</li>
+    </ul>
+    <div class="src">Source: <code>movement.cpp</code> — <code>CalculateSubtickJumpVelocity</code>, <code>AirMove</code>, <code>CategorizePosition</code>; <code>weapon_accuracy.cpp</code> — <code>GetInaccuracy</code>, <code>UpdateAccuracyPenalty</code></div>
+  </section>
+
+  <!-- 3. Spray penalty & recovery -->
+  <section class="card" id="m3">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Shooting · Recoil Penalty ODE</div>
+        <h2>Spray inaccuracy build-up &amp; recovery</h2>
+        <div class="desc">30-shot full-auto burst at 64 Hz: each shot adds <code>inaccuracyFire</code>, the penalty decays toward the stance baseline with a recovery time that stretches from bullet 2 → 5, and after firing stops the continuous recoil index decays until it snaps to zero and resets the bullet index.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Weapon <select id="sprayWeapon"></select></label>
+      </div>
+    </div>
+    <div class="legend" id="sprayLegend"></div>
+    <div class="chart-wrap" id="sprayWrap">
+      <svg id="spraySvg"></svg>
+      <div class="tooltip" id="sprayTip"></div>
+    </div>
+    <div class="stat-row" id="sprayStats"></div>
+    <ul class="notes">
+      <li><b>Movement dominates spraying:</b> a full 30-round AK burst only pushes the standing cone from ~0.40° to ~1.5°, whereas sidestepping at 130 u/s already gives ~22.8°.</li>
+      <li>Recovery after a full burst is slower than a tap: <code>m_iRecoilIndex</code> stays high while <code>m_flRecoilIndex</code> decays at <code>exp(−2 ln 10 · dt)</code> (~2 s to drop below 0.1 and snap reset), keeping the longer final recovery time active (~0.5 s for 90% decay vs 0.37 s for a single tap).</li>
+      <li>Shots are scheduled every <code>ceil(cycleTime / dt)</code> ticks to mirror the repo simulator loop.</li>
+    </ul>
+    <div class="src">Source: <code>weapon_accuracy.cpp</code> — <code>UpdateAccuracyPenalty</code>, <code>GetRecoveryTime</code>, <code>OnWeaponFired</code></div>
+  </section>
+
+  <!-- 4. Aim punch -->
+  <section class="card" id="m4">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Shooting · Second-Order Spring-Damper</div>
+        <h2>Aim punch / camera view kick during a spray</h2>
+        <div class="desc">Deterministic 64-shot recoil table from the weapon's <code>m_nRecoilSeed</code>. Each shot applies the firing impulse, then the punch integrates in 128 Hz substeps with damping <code>exp(−4.5·dt)</code>, a quadratic deadzone of <code>0.140625</code>, and the authoritative <b>2.0× camera view factor</b>.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Weapon <select id="punchWeapon"></select></label>
+      </div>
+    </div>
+    <div class="legend" id="punchLegend"></div>
+    <div class="chart-wrap" id="punchWrap">
+      <svg id="punchSvg"></svg>
+      <div class="tooltip" id="punchTip"></div>
+    </div>
+    <div class="stat-row" id="punchStats"></div>
+    <ul class="notes">
+      <li><b>Spray control is mostly about the camera kick:</b> a single AK shot kicks the view ~2.5°, but a 30-round burst accumulates to ~20.5° upward before snapping back in ~0.7 s once you stop firing.</li>
+      <li>Firing impulse per the reconstructed physics doc &amp; simulator: <code>θ −= 0.055 × magnitude</code> and <code>ω −= 1.10 × magnitude</code> along the recoil table angle.</li>
+      <li>Pitch is negative-up in Source angles; the chart plots upward view kick as a positive magnitude. Decay snaps to zero once the punch vector enters the 0.375° deadzone radius.</li>
+    </ul>
+    <div class="src">Source: <code>weapon_accuracy.cpp</code> — <code>GenerateRecoilTable</code>, <code>SimulateAimPunchDecay</code>, <code>GetEffectiveViewPunchAngle</code>; impulse from <code>docs/weapon_spread_recoil_physics.md</code> §4.1</div>
+  </section>
+
+  <!-- 5. Turning inaccuracy -->
+  <section class="card" id="m5">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Aiming · Per-Tick Angular Penalty</div>
+        <h2>Turning inaccuracy</h2>
+        <div class="desc">Every tick, <code>UpdateTurningInaccuracy</code> decays the stored penalty by <code>0.90</code>, then adds <code>(Δθ − 1°) / 179°</code> if the view turned more than <code>1°</code> that tick, clamped to <code>[0, 1]</code> and added straight into total inaccuracy.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Mode
+          <select id="turnMode">
+            <option value="steady" selected>Steady turn rate</option>
+            <option value="flick">90° flick in 6 ticks, then stop</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="legend" id="turnLegend"></div>
+    <div class="chart-wrap" id="turnWrap">
+      <svg id="turnSvg"></svg>
+      <div class="tooltip" id="turnTip"></div>
+    </div>
+    <div class="stat-row" id="turnStats"></div>
+    <ul class="notes">
+      <li><b>Sustained turning stacks ~10× per tick:</b> steady-state penalty is <code>frac / (1 − 0.9) = 10 × frac</code>, saturating at 1.0 (a 45° added cone!) above ~1210°/s.</li>
+      <li>Onset at 64 Hz is <code>64°/s</code>: below ~1° of turn per tick there is no turning penalty at all. At 500°/s the steady-state penalty is already ~0.38 scalar (~20.8° added half-angle).</li>
+      <li>A quick 90° flick over 6 ticks spikes the penalty to ~0.366 (~20.1° added); once you stop, it decays ×0.9 per tick (time constant ~0.16 s).</li>
+    </ul>
+    <div class="src">Source: <code>weapon_accuracy.cpp</code> — <code>UpdateTurningInaccuracy</code>; ConVars <code>sv_turning_inaccuracy_decay = 0.90</code>, <code>angle_min = 1°</code></div>
+  </section>
+
+  <!-- 6. Damage falloff -->
+  <section class="card" id="m6">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Shooting · Hit Registration &amp; Armor</div>
+        <h2>Damage falloff with distance, hitgroup &amp; armor</h2>
+        <div class="desc">Server-side damage pipeline: exponential distance falloff <code>D = D₀ · rangeModifier^(d / 500)</code>, then hitgroup multiplier (Head 4×, Stomach 1.25×, Chest/Arms 1×, Legs 0.75×), then Kevlar/helmet mitigation <code>× (armorRatio × 0.5)</code>.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Target
+          <select id="dmgZone">
+            <option value="chest_kevlar" selected>Chest · Kevlar</option>
+            <option value="chest_unarmored">Chest · unarmored</option>
+            <option value="stomach_kevlar">Stomach · Kevlar</option>
+            <option value="head_unarmored">Head · unarmored</option>
+            <option value="head_helmet">Head · helmet + Kevlar</option>
+            <option value="legs">Legs · unarmored</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="legend" id="dmgLegend"></div>
+    <div class="chart-wrap" id="dmgWrap">
+      <svg id="dmgSvg"></svg>
+      <div class="tooltip" id="dmgTip"></div>
+    </div>
+    <ul class="notes">
+      <li><b>Deagle and SMGs fall off hard:</b> Desert Eagle has <code>rangeModifier = 0.85</code> (loses 15% per 500 u), while AK-47 at 0.98 keeps most of its damage across the map. AWP has 0.99 and almost ignores kevlar (armorRatio 1.95 → 97.5% damage).</li>
+      <li>Legs are never protected by Kevlar; head/neck require a helmet. Armor overflow when durability runs out is not shown (assumes full 100 armor).</li>
+      <li>Curves show the continuous formula; the game truncates final health damage to an integer (tooltip shows the integer health loss and hits-to-kill vs 100 HP).</li>
+    </ul>
+    <div class="src">Source: <code>game/server/hit_registration_damage.cpp</code> — <code>ApplyDistanceDropoff</code>, <code>GetHitgroupDamageMultiplier</code>, <code>ApplyArmorDamageCalculation</code>; weapon stats from <code>tools/weapons_cs2.json</code></div>
+  </section>
+
+  <!-- 7. Wall penetration -->
+  <section class="card" id="m7">
+    <div class="card-head">
+      <div>
+        <div class="kicker">Shooting · Wallbangs</div>
+        <h2>Damage remaining after penetrating a wall</h2>
+        <div class="desc">Point-blank shot through one same-material wall of thickness <code>T</code>: <code>lost = T² / (24·penMod) + penPowerTerm·(3/penMod) + damageModifier·D</code>. The bullet is destroyed once remaining damage drops below 1 HP.</div>
+      </div>
+      <div class="controls">
+        <label class="ctl">Weapon <select id="penWeapon"></select></label>
+      </div>
+    </div>
+    <div class="legend" id="penLegend"></div>
+    <div class="chart-wrap" id="penWrap">
+      <svg id="penSvg"></svg>
+      <div class="tooltip" id="penTip"></div>
+    </div>
+    <div class="stat-row" id="penStats"></div>
+    <ul class="notes">
+      <li><b>Wall thickness hurts quadratically</b> through the <code>T² / (24 · penMod)</code> term, on top of a fixed entry loss. Glass and wood have <code>penMod = 3</code>; concrete and metal have <code>penMod = 1</code>.</li>
+      <li>AWP's high <code>penPower = 2.5</code> and base 115 damage let it punch much thicker walls than rifles; MP9 (<code>penPower = 1</code>, 26 damage) barely gets through anything.</li>
+      <li>Assumes a single same-material wall with no distance falloff before it. Multi-wall penetration count, the 3000-unit total travel cap, and distance falloff between intervals are not included.</li>
+    </ul>
+    <div class="src">Source: <code>game/server/bullet_penetration.cpp</code> — <code>EvaluateSurfacePenetration</code>, surface materials; weapon stats from <code>tools/weapons_cs2.json</code></div>
+  </section>
+
+  <footer>
+    <span>Sources: Hanzkii/cs2-reverse reconstructions — <code>movement.cpp</code>, <code>weapon_accuracy.cpp</code>, <code>hit_registration_damage.cpp</code>, <code>bullet_penetration.cpp</code></span>
+    <span>Real CS2 VData: <code>tools/weapons_cs2.json</code></span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const DEG = 180 / Math.PI;
+
+  // ---------------------------------------------------------------- Weapon VData (slot 0, real CS2 values)
+  const WEAPONS = {
+    ak47: {
+      name: 'AK-47', stand: 0.00641, crouch: 0.00481, move: 0.17506, max: 215, spread: 0.0006,
+      jump: 0.14076, jumpInit: 0.10094, jumpApex: 0.0, fire: 0.0078,
+      rtStand: 0.368, rtCrouch: 0.305257, rtStandFinal: 0.506, rtCrouchFinal: 0.419728,
+      recStart: 2, recEnd: 5, cycle: 0.1,
+      recoilAngle: 0.0, recoilAngleVar: 70.0, recoilMag: 30.0, recoilMagVar: 0.0, recoilSeed: 223, fullAuto: true,
+      dmg: 36, rangeMod: 0.98, range: 8192, armorRatio: 1.55, penPower: 2.0
+    },
+    m4a1s: {
+      name: 'M4A1-S', stand: 0.0049, crouch: 0.0041, move: 0.09288, max: 225, spread: 0.0006,
+      jump: 0.0997, jumpInit: 0.09677, jumpApex: 0.0, fire: 0.012,
+      rtStand: 0.338941, rtCrouch: 0.2421, rtStandFinal: 0.466044, rtCrouchFinal: 0.332888,
+      recStart: 2, recEnd: 5, cycle: 0.1,
+      recoilAngle: 0.0, recoilAngleVar: 65.0, recoilMag: 25.0, recoilMagVar: 3.0, recoilSeed: 38965, fullAuto: true,
+      dmg: 38, rangeMod: 0.94, range: 8192, armorRatio: 1.40, penPower: 2.0
+    },
+    galil: {
+      name: 'Galil AR', stand: 0.00877, crouch: 0.00658, move: 0.12356, max: 215, spread: 0.0006,
+      jump: 0.14978, jumpInit: 0.10539, jumpApex: 0.0, fire: 0.007,
+      rtStand: 0.3, rtCrouch: 0.15, rtStandFinal: 0.5, rtCrouchFinal: 0.47,
+      recStart: 2, recEnd: 5, cycle: 0.09,
+      recoilAngle: 0.0, recoilAngleVar: 70.0, recoilMag: 21.0, recoilMagVar: 1.0, recoilSeed: 51191, fullAuto: true,
+      dmg: 30, rangeMod: 0.98, range: 8192, armorRatio: 1.55, penPower: 2.0
+    },
+    awp: {
+      name: 'AWP (unscoped)', stand: 0.0808, crouch: 0.0606, move: 0.17648, max: 200, spread: 0.0002,
+      jump: 0.13383, jumpInit: 0.17286, jumpApex: 0.0, fire: 0.05385,
+      rtStand: 0.34539, rtCrouch: 0.24671, rtStandFinal: 0.34539, rtCrouchFinal: 0.24671,
+      recStart: 2, recEnd: 5, cycle: 1.455,
+      recoilAngle: 0.0, recoilAngleVar: 20.0, recoilMag: 78.0, recoilMagVar: 15.0, recoilSeed: 4100, fullAuto: false,
+      dmg: 115, rangeMod: 0.99, range: 8192, armorRatio: 1.95, penPower: 2.5
+    },
+    deagle: {
+      name: 'Desert Eagle', stand: 0.0042, crouch: 0.00218, move: 0.0481, max: 230, spread: 0.002,
+      jump: 0.04055, jumpInit: 0.54882, jumpApex: 0.33155, fire: 0.07223,
+      rtStand: 0.8112, rtCrouch: 0.449927, rtStandFinal: 0.8112, rtCrouchFinal: 0.449927,
+      recStart: 3, recEnd: 10, cycle: 0.225,
+      recoilAngle: 0.0, recoilAngleVar: 60.0, recoilMag: 48.2, recoilMagVar: 18.0, recoilSeed: 1454, fullAuto: false,
+      dmg: 53, rangeMod: 0.85, range: 4096, armorRatio: 1.864, penPower: 2.0
+    },
+    mp9: {
+      name: 'MP9', stand: 0.009, crouch: 0.008, move: 0.02904, max: 240, spread: 0.0006,
+      jump: 0.05, jumpInit: 0.03728, jumpApex: 0.0, fire: 0.0037,
+      rtStand: 0.25789, rtCrouch: 0.184207, rtStandFinal: 0.25789, rtCrouchFinal: 0.184207,
+      recStart: 2, recEnd: 5, cycle: 0.07,
+      recoilAngle: 0.0, recoilAngleVar: 70.0, recoilMag: 21.0, recoilMagVar: 1.0, recoilSeed: 50729, fullAuto: true,
+      dmg: 26, rangeMod: 0.87, range: 3600, armorRatio: 1.20, penPower: 1.0
+    }
+  };
+  const ALL_KEYS = ['ak47', 'm4a1s', 'galil', 'awp', 'deagle', 'mp9'];
+  const AUTO_KEYS = ['ak47', 'm4a1s', 'galil', 'mp9'];
+  const PALETTE = ['#58a6ff', '#f2b84b', '#ff6b81', '#49d69b', '#b392f0', '#ff9f43'];
+
+  function fillSelect(id, keys, selected) {
+    const sel = $(id);
+    sel.innerHTML = keys.map(k => `<option value="${k}" ${k === selected ? 'selected' : ''}>${WEAPONS[k].name}</option>`).join('');
+  }
+  fillSelect('moveWeapon', ALL_KEYS, 'ak47');
+  fillSelect('jumpWeapon', ALL_KEYS, 'ak47');
+  fillSelect('sprayWeapon', AUTO_KEYS, 'ak47');
+  fillSelect('punchWeapon', AUTO_KEYS, 'ak47');
+  fillSelect('penWeapon', ALL_KEYS, 'ak47');
+
+  // ---------------------------------------------------------------- Generic SVG line chart renderer
+  function el(tag, attrs, parent) {
+    const n = document.createElementNS(SVG_NS, tag);
+    if (attrs) for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  function niceAxis(maxVal, targetTicks) {
+    targetTicks = targetTicks || 5;
+    if (!(maxVal > 0)) maxVal = 1;
+    const raw = maxVal / targetTicks;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    let step;
+    if (norm <= 1) step = 1; else if (norm <= 2) step = 2; else if (norm <= 2.5) step = 2.5;
+    else if (norm <= 5) step = 5; else step = 10;
+    step *= mag;
+    const max = Math.ceil(maxVal / step - 1e-9) * step;
+    const ticks = [];
+    for (let v = 0; v <= max + step * 1e-6; v += step) ticks.push(+v.toFixed(10));
+    return { min: 0, max, ticks };
+  }
+
+  function ticksByStep(min, max, step) {
+    const out = [];
+    const start = Math.ceil(min / step - 1e-9) * step;
+    for (let v = start; v <= max + step * 1e-6; v += step) out.push(+v.toFixed(10));
+    return out;
+  }
+
+  function nearestPoint(data, x) {
+    if (!data || !data.length) return null;
+    if (x < data[0][0] - 1e-9 || x > data[data.length - 1][0] + 1e-9) return null;
+    let lo = 0, hi = data.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (data[mid][0] <= x) lo = mid; else hi = mid;
+    }
+    const a = data[lo], b = data[hi];
+    if (Math.abs(a[0] - x) <= Math.abs(b[0] - x)) return a;
+    return b;
+  }
+
+  function renderLegend(id, series) {
+    const box = $(id);
+    if (!box) return;
+    box.innerHTML = series.filter(s => s.legend !== false).map(s =>
+      `<span class="item"><span class="swatch ${s.dash ? 'dashed' : ''}" style="background:${s.color};color:${s.color}"></span>${s.name}</span>`
+    ).join('');
+  }
+
+  function renderChart(cfg) {
+    const svg = $(cfg.svgId);
+    const wrap = $(cfg.wrapId);
+    const tip = $(cfg.tipId);
+    const W = cfg.W || 1000, H = cfg.H || 430;
+    const m = Object.assign({ l: 66, r: cfg.right ? 86 : 34, t: 26, b: 54 }, cfg.m || {});
+    const PW = W - m.l - m.r;
+    const PH = H - m.t - m.b;
+    const xMin = cfg.x.min, xMax = cfg.x.max;
+    const xScale = (x) => m.l + ((x - xMin) / (xMax - xMin)) * PW;
+    const left = cfg.left;
+    const right = cfg.right || null;
+    const yLeft = (y) => m.t + PH * (1 - (y - left.min) / (left.max - left.min));
+    const yRight = (y) => m.t + PH * (1 - (y - right.min) / (right.max - right.min));
+    const yScaleFor = (axis) => axis === 'right' ? yRight : yLeft;
+
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // x bands
+    (cfg.xBands || []).forEach(b => {
+      const x0 = xScale(clamp(b.x0, xMin, xMax)), x1 = xScale(clamp(b.x1, xMin, xMax));
+      el('rect', { x: x0, y: m.t, width: Math.max(0, x1 - x0), height: PH, fill: b.fill || '#58a6ff', opacity: b.opacity ?? 0.05 }, svg);
+    });
+    // y bands (left axis)
+    (cfg.yBands || []).forEach(b => {
+      const y0 = yLeft(b.y0), y1 = yLeft(b.y1);
+      el('rect', { x: m.l, y: Math.min(y0, y1), width: PW, height: Math.abs(y1 - y0), fill: b.fill || '#49d69b', opacity: b.opacity ?? 0.05 }, svg);
+    });
+
+    // horizontal grid + left ticks
+    left.ticks.forEach(t => {
+      const y = yLeft(t);
+      el('line', { x1: m.l, x2: m.l + PW, y1: y, y2: y, stroke: t === left.min ? '#3a475f' : '#ffffff0d', 'stroke-width': 1 }, svg);
+      el('text', { x: m.l - 11, y: y + 4, 'text-anchor': 'end', fill: '#8e9bb0', 'font-size': 12 }, svg).textContent = left.format ? left.format(t) : t;
+    });
+    // right ticks
+    if (right) {
+      right.ticks.forEach(t => {
+        const y = yRight(t);
+        el('line', { x1: m.l + PW, x2: m.l + PW + 4, y1: y, y2: y, stroke: '#3a475f' }, svg);
+        el('text', { x: m.l + PW + 9, y: y + 4, fill: '#8e9bb0', 'font-size': 11.5 }, svg).textContent = right.format ? right.format(t) : t;
+      });
+    }
+    // x ticks
+    cfg.x.ticks.forEach(t => {
+      const x = xScale(t);
+      el('line', { x1: x, x2: x, y1: m.t + PH, y2: m.t + PH + 5, stroke: '#3a475f' }, svg);
+      el('text', { x, y: m.t + PH + 21, 'text-anchor': 'middle', fill: '#8e9bb0', 'font-size': 12 }, svg).textContent = cfg.x.format ? cfg.x.format(t) : t;
+    });
+    // axis labels
+    el('text', { x: m.l + PW / 2, y: H - 13, 'text-anchor': 'middle', fill: '#aab6c9', 'font-size': 12.5 }, svg).textContent = cfg.x.label;
+    el('text', { x: 18, y: m.t + PH / 2, 'text-anchor': 'middle', fill: '#aab6c9', 'font-size': 12.5, transform: `rotate(-90 18 ${m.t + PH / 2})` }, svg).textContent = left.label;
+    if (right) {
+      el('text', { x: W - 14, y: m.t + PH / 2, 'text-anchor': 'middle', fill: '#aab6c9', 'font-size': 12, transform: `rotate(90 ${W - 14} ${m.t + PH / 2})` }, svg).textContent = right.label;
+    }
+
+    // vertical lines
+    (cfg.vLines || []).forEach(v => {
+      const x = xScale(v.x);
+      if (x < m.l - 0.5 || x > m.l + PW + 0.5) return;
+      el('line', { x1: x, x2: x, y1: m.t, y2: m.t + PH, stroke: v.color || '#e8edf5', 'stroke-opacity': v.opacity ?? 0.4, 'stroke-width': v.width || 1.2, 'stroke-dasharray': v.dash || '4 5' }, svg);
+      if (v.label) {
+        el('text', { x: clamp(x + (v.dx ?? 5), m.l + 4, m.l + PW - 4), y: v.y ?? (m.t + 16), 'text-anchor': v.anchor || 'start', fill: v.color || '#cfd8e6', 'font-size': 11, opacity: 0.9 }, svg).textContent = v.label;
+      }
+    });
+    // horizontal lines
+    (cfg.hLines || []).forEach(h => {
+      const y = yLeft(h.y);
+      if (y < m.t - 0.5 || y > m.t + PH + 0.5) return;
+      el('line', { x1: m.l, x2: m.l + PW, y1: y, y2: y, stroke: h.color || '#e8edf5', 'stroke-opacity': h.opacity ?? 0.4, 'stroke-width': 1.2, 'stroke-dasharray': h.dash || '4 5' }, svg);
+      if (h.label) {
+        el('text', { x: m.l + PW - 6, y: y - 6, 'text-anchor': 'end', fill: h.color || '#cfd8e6', 'font-size': 11, opacity: 0.9 }, svg).textContent = h.label;
+      }
+    });
+
+    // series paths
+    (cfg.series || []).forEach(s => {
+      const yS = yScaleFor(s.axis || 'left');
+      let d = '';
+      s.data.forEach((pt, i) => {
+        const px = xScale(pt[0]), py = yS(pt[1]);
+        d += (i === 0 ? 'M' : 'L') + px.toFixed(2) + ',' + py.toFixed(2);
+      });
+      const attrs = { d, fill: 'none', stroke: s.color, 'stroke-width': s.width || 2.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', opacity: s.opacity ?? 1 };
+      if (s.dash) attrs['stroke-dasharray'] = s.dash;
+      el('path', attrs, svg);
+    });
+
+    // markers / annotations
+    (cfg.markers || []).forEach(mk => {
+      const yS = yScaleFor(mk.axis || 'left');
+      const px = xScale(mk.x), py = yS(mk.y);
+      el('circle', { cx: px, cy: py, r: mk.r || 4.2, fill: mk.color || '#e8edf5', stroke: '#0f1420', 'stroke-width': 1.8 }, svg);
+      if (mk.label) {
+        el('text', { x: px + (mk.dx ?? 7), y: py + (mk.dy ?? -9), 'text-anchor': mk.anchor || 'start', fill: mk.color || '#cfd8e6', 'font-size': mk.size || 11.5, 'font-weight': mk.bold ? 650 : 500 }, svg).textContent = mk.label;
+      }
+    });
+    (cfg.annotations || []).forEach(a => {
+      const yS = yScaleFor(a.axis || 'left');
+      const px = xScale(a.x) + (a.dx || 0), py = yS(a.y) + (a.dy || 0);
+      el('text', { x: px, y: py, 'text-anchor': a.anchor || 'start', fill: a.color || '#aab6c9', 'font-size': a.size || 11.5 }, svg).textContent = a.text;
+    });
+
+    // boundary x-axis line (on top of paths so readable)
+    el('line', { x1: m.l, x2: m.l + PW, y1: m.t + PH, y2: m.t + PH, stroke: '#3a475f', 'stroke-width': 1.2 }, svg);
+
+    // hover line + capture
+    const hoverLine = el('line', { x1: 0, x2: 0, y1: m.t, y2: m.t + PH, stroke: '#e8edf5', 'stroke-opacity': 0.45, 'stroke-width': 1, 'stroke-dasharray': '3 4', opacity: 0 }, svg);
+    const capture = el('rect', { x: m.l, y: m.t, width: Math.max(0, PW), height: Math.max(0, PH), fill: 'transparent', style: 'cursor: crosshair' }, svg);
+
+    const onMove = (e) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const vx = ((e.clientX - rect.left) / rect.width) * W;
+      const x = clamp(xMin + ((vx - m.l) / PW) * (xMax - xMin), xMin, xMax);
+      const px = xScale(x);
+      hoverLine.setAttribute('x1', px);
+      hoverLine.setAttribute('x2', px);
+      hoverLine.setAttribute('opacity', 1);
+
+      let rows = '';
+      (cfg.series || []).forEach(s => {
+        const pt = nearestPoint(s.data, x);
+        if (!pt) return;
+        const valTxt = s.format ? s.format(pt[1], x) : pt[1].toFixed(2);
+        rows += `<div class="tt-row"><span class="tt-left"><span class="mini-dot" style="background:${s.color}"></span>${s.name}</span><span class="tt-val">${valTxt}</span></div>`;
+      });
+      const title = cfg.tooltipTitle ? cfg.tooltipTitle(x) : '';
+      tip.innerHTML = `<div class="tt-title">${title}</div>${rows || '<span style="color:#7d8a9f">—</span>'}`;
+      tip.style.opacity = 1;
+      const wrapRect = wrap.getBoundingClientRect();
+      const tipW = tip.offsetWidth;
+      let leftPx = (e.clientX - wrapRect.left) + 16;
+      if (leftPx + tipW > wrapRect.width - 4) leftPx = (e.clientX - wrapRect.left) - tipW - 16;
+      leftPx = clamp(leftPx, 4, Math.max(4, wrapRect.width - tipW - 4));
+      tip.style.left = leftPx + 'px';
+      tip.style.top = '16px';
+    };
+    capture.addEventListener('mousemove', onMove);
+    capture.addEventListener('mouseleave', () => {
+      hoverLine.setAttribute('opacity', 0);
+      tip.style.opacity = 0;
+    });
+
+    if (cfg.legendId) renderLegend(cfg.legendId, cfg.series || []);
+  }
+
+  function renderChips(id, items) {
+    $(id).innerHTML = items.map(it =>
+      `<span class="chip">${it.color ? `<span class="cdot" style="background:${it.color}"></span>` : ''}${it.label} <b>${it.value}</b></span>`
+    ).join('');
+  }
+
+  // ================================================================ 1. Movement / counter-strafe
+  function simulateMove(w) {
+    const dt = 1 / 64, FR = 5.2, SS = 100, ACC = 5.5;
+    const ratio = (w.max > 0 && w.max < 250) ? (w.max / 250) : 1;
+    const wish = w.max;
+
+    function step(v, dir, ws) {
+      const speed = Math.abs(v);
+      if (speed < 0.1) {
+        v = 0;
+      } else {
+        const control = speed < SS ? SS : speed;
+        const drop = control * FR * dt;
+        const ns = Math.max(0, speed - drop);
+        if (ns !== speed) v *= ns / speed;
+      }
+      if (dir !== 0 && ws > 0) {
+        const wsCl = Math.min(w.max, ws);
+        const cur = v * dir;
+        const addspeed = wsCl - cur;
+        if (addspeed > 0) {
+          let as = ACC * dt * wsCl * ratio;
+          if (as > addspeed) as = addspeed;
+          v += as * dir;
+        }
+      }
+      return v;
+    }
+
+    const T_RELEASE = 1.0, T_END = 1.65;
+    const stepsRun = Math.round(T_RELEASE / dt);
+    let vRun = 0;
+    const run = [[0, 0]];
+    for (let i = 1; i <= stepsRun; i++) {
+      vRun = step(vRun, 1, wish);
+      run.push([i * dt, vRun]);
+    }
+    const vStart = vRun;
+
+    function branch(mode) {
+      let v = vStart, stopped = false;
+      const out = [[T_RELEASE, v]];
+      const steps = Math.round((T_END - T_RELEASE) / dt);
+      for (let i = 1; i <= steps; i++) {
+        if (mode === 'counter') {
+          if (stopped) v = 0;
+          else {
+            let nv = step(v, -1, wish);
+            if (nv <= 0) { nv = 0; stopped = true; }
+            v = nv;
+          }
+        } else {
+          v = step(v, 0, 0);
+        }
+        out.push([T_RELEASE + i * dt, v]);
+      }
+      return out;
+    }
+    const rel = branch('release');
+    const ctr = branch('counter');
+    const fullRel = run.concat(rel.slice(1));
+    const fullCtr = run.concat(ctr.slice(1));
+    const thresh = 0.34 * w.max;
+
+    function cross(arr) {
+      for (let i = 1; i < arr.length; i++) {
+        if (arr[i][0] > T_RELEASE && arr[i][1] <= thresh) {
+          // linear interpolate crossing time
+          const a = arr[i - 1], b = arr[i];
+          const f = (a[1] - thresh) / Math.max(1e-9, a[1] - b[1]);
+          return { t: a[0] + (b[0] - a[0]) * f, v: thresh, after: a[0] + (b[0] - a[0]) * f - T_RELEASE };
+        }
+      }
+      return { t: T_RELEASE, v: thresh, after: 0 };
+    }
+    const crossRel = cross(fullRel);
+    const crossCtr = cross(fullCtr);
+    return { fullRel, fullCtr, threshold: thresh, crossRel, crossCtr, vStart, T_RELEASE, T_END, equilibrium: vStart };
+  }
+
+  function renderMove() {
+    const w = WEAPONS[$('moveWeapon').value];
+    const sim = simulateMove(w);
+    const axis = niceAxis(Math.max(100, sim.vStart * 1.12), 5);
+    const series = [
+      { name: 'Release keys (friction only)', color: '#58a6ff', data: sim.fullRel, format: v => `${v.toFixed(1)} u/s` },
+      { name: 'Counter-strafe (hold opposite)', color: '#ff6b81', data: sim.fullCtr, format: v => `${v.toFixed(1)} u/s` }
+    ];
+    const markers = [
+      { x: sim.crossCtr.t, y: sim.threshold, color: '#ff6b81', label: `+${sim.crossCtr.after.toFixed(3)} s`, dx: -8, dy: -10, anchor: 'end', bold: true },
+      { x: sim.crossRel.t, y: sim.threshold, color: '#58a6ff', label: `+${sim.crossRel.after.toFixed(3)} s`, dx: 8, dy: -9, anchor: 'start', bold: true }
+    ];
+    renderChart({
+      svgId: 'moveSvg', wrapId: 'moveWrap', tipId: 'moveTip', legendId: 'moveLegend',
+      x: { min: 0, max: 1.65, ticks: ticksByStep(0, 1.6, 0.2), format: t => t.toFixed(1), label: 'Time (s)' },
+      left: Object.assign({ label: 'Ground speed (u/s)', format: t => t.toFixed(0) }, axis),
+      yBands: [{ y0: 0, y1: sim.threshold, fill: '#49d69b', opacity: 0.07 }],
+      xBands: [{ x0: sim.T_RELEASE, x1: 1.65, fill: '#58a6ff', opacity: 0.025 }],
+      hLines: [{ y: sim.threshold, color: '#49d69b', label: `deadzone ${sim.threshold.toFixed(1)} u/s` }],
+      vLines: [{ x: sim.T_RELEASE, color: '#e8edf5', opacity: 0.35, label: 'keys released / counter input', dx: 6 }],
+      series, markers,
+      tooltipTitle: x => `t = ${x.toFixed(3)} s`
+    });
+    const ratio = sim.crossRel.after / Math.max(1e-6, sim.crossCtr.after);
+    renderChips('moveStats', [
+      { label: 'Plateau speed', value: `${sim.vStart.toFixed(1)} u/s` },
+      { label: 'Deadzone', value: `${sim.threshold.toFixed(1)} u/s`, color: '#49d69b' },
+      { label: 'Release → accurate', value: `+${sim.crossRel.after.toFixed(3)} s`, color: '#58a6ff' },
+      { label: 'Counter-strafe → accurate', value: `+${sim.crossCtr.after.toFixed(3)} s`, color: '#ff6b81' },
+      { label: 'Speed-up', value: `${ratio.toFixed(2)}×` }
+    ]);
+  }
+
+  // ================================================================ 2. Jump arc & airborne inaccuracy
+  function simulateJump(w) {
+    const dt = 1 / 64, g = 800;
+    const v0 = 301.993378 - g * 0.5 * (dt * 0.5);
+    let z = 0, vz = v0, air = true, penalty = w.stand;
+    let t = 0, landT = null, maxH = 0, tApex = 0;
+    const height = [], angle = [];
+    let liftDeg = null, apexDeg = Infinity;
+    const T_TOTAL = 2.1;
+
+    for (let i = 0; i * dt <= T_TOTAL; i++) {
+      t = i * dt;
+      if (air) {
+        penalty = w.stand + w.jump; // instant target switch on airborne
+        vz -= g * 0.5 * dt;
+        z += vz * dt;
+        vz -= g * 0.5 * dt;
+        if (z <= 0) {
+          z = 0; vz = 0; air = false; landT = t;
+        }
+        if (z > maxH) { maxH = z; tApex = t; }
+        const av = Math.abs(vz);
+        let ji;
+        if (av <= 200) ji = w.jumpApex;
+        else ji = w.jumpApex + clamp((av - 200) / 600, 0, 1) * (w.jumpInit - w.jumpApex);
+        const deg = Math.atan(clamp(penalty + ji + w.spread, 0, 1)) * DEG;
+        if (liftDeg === null && air) liftDeg = deg;
+        if (air) apexDeg = Math.min(apexDeg, deg);
+        height.push([t, z]);
+        angle.push([t, air ? deg : Math.atan(penalty + w.spread) * DEG]);
+        if (!air) {
+          // landing tick: recompute angle as ground-based (onGround true)
+          const d2 = Math.atan(penalty + w.spread) * DEG;
+          angle[angle.length - 1][1] = d2;
+          height[height.length - 1][1] = 0;
+        }
+      } else {
+        if (penalty >= w.stand) {
+          penalty = w.stand + (penalty - w.stand) * Math.exp(-(Math.log(10) / w.rtStand) * dt);
+        } else {
+          penalty = w.stand;
+        }
+        const deg = Math.atan(clamp(penalty + w.spread, 0, 1)) * DEG;
+        height.push([t, 0]);
+        angle.push([t, deg]);
+      }
+    }
+    if (landT === null) landT = T_TOTAL;
+    return { height, angle, landT, maxH, tApex, liftDeg, apexDeg, v0 };
+  }
+
+  function renderJump() {
+    const w = WEAPONS[$('jumpWeapon').value];
+    const sim = simulateJump(w);
+    const maxAngle = Math.max(...sim.angle.map(p => p[1]));
+    const leftAxis = niceAxis(Math.max(20, sim.maxH * 1.15), 5);
+    const rightAxis = niceAxis(maxAngle * 1.15, 5);
+    const series = [
+      { name: 'Jump height', color: '#49d69b', data: sim.height, axis: 'left', format: v => `${v.toFixed(1)} u` },
+      { name: 'Cone half-angle', color: '#ff6b81', data: sim.angle, axis: 'right', format: v => `${v.toFixed(2)}°` }
+    ];
+    const markers = [
+      { x: sim.tApex, y: sim.maxH, axis: 'left', color: '#49d69b', label: `apex ${sim.maxH.toFixed(1)} u`, dx: 7, dy: -8, bold: true }
+    ];
+    renderChart({
+      svgId: 'jumpSvg', wrapId: 'jumpWrap', tipId: 'jumpTip', legendId: 'jumpLegend',
+      x: { min: 0, max: 2.0, ticks: ticksByStep(0, 2.0, 0.2), format: t => t.toFixed(1), label: 'Time (s)' },
+      left: Object.assign({ label: 'Height (units)', format: t => t.toFixed(0) }, leftAxis),
+      right: Object.assign({ label: 'Cone half-angle (deg)', format: t => t.toFixed(0) }, rightAxis),
+      xBands: [{ x0: 0, x1: sim.landT, fill: '#58a6ff', opacity: 0.045 }],
+      vLines: [{ x: sim.landT, color: '#93a0b4', opacity: 0.55, label: `landing ${sim.landT.toFixed(2)} s`, dx: 5 }],
+      series, markers,
+      tooltipTitle: x => `t = ${x.toFixed(2)} s`
+    });
+    renderChips('jumpStats', [
+      { label: 'Jump v0', value: `${sim.v0.toFixed(1)} u/s` },
+      { label: 'Air time', value: `${sim.landT.toFixed(3)} s` },
+      { label: 'Apex height', value: `${sim.maxH.toFixed(1)} u`, color: '#49d69b' },
+      { label: 'Liftoff cone', value: `${sim.liftDeg.toFixed(2)}°`, color: '#ff6b81' },
+      { label: 'Apex cone', value: `${sim.apexDeg.toFixed(2)}°`, color: '#ff6b81' },
+      { label: 'Land recovery τ', value: `${w.rtStand.toFixed(3)} s` }
+    ]);
+  }
+
+  // ================================================================ 3. Spray penalty & recovery
+  function recoveryTime(w, crouch, iIdx) {
+    const base = crouch ? w.rtCrouch : w.rtStand;
+    const final = crouch ? w.rtCrouchFinal : w.rtStandFinal;
+    if (final !== -1 && w.recEnd > w.recStart) {
+      const frac = clamp((iIdx - w.recStart) / (w.recEnd - w.recStart), 0, 1);
+      return base + frac * (final - base);
+    }
+    return base;
+  }
+
+  function simulateSpray(w, crouch, shots) {
+    const dt = 1 / 64, ln10 = Math.log(10);
+    const tickGap = Math.ceil(w.cycle / dt - 1e-9);
+    const burstEnd = (shots - 1) * tickGap * dt;
+    const xMax = burstEnd + 2.6;
+    const target = crouch ? w.crouch : w.stand;
+    let penalty = target, flIdx = 0, iIdx = 0, lastShot = -999;
+    let shotIdx = 0, maxSimT = Math.ceil(xMax / dt) * dt;
+    const data = [];
+    let peakPenalty = target;
+    let recover90 = null;
+    for (let n = 0; n * dt <= maxSimT + 1e-9; n++) {
+      const t = n * dt;
+      if (shotIdx < shots && n === shotIdx * tickGap) {
+        penalty += w.fire;
+        flIdx += 1;
+        iIdx += 1;
+        lastShot = t;
+        shotIdx++;
+        if (penalty > peakPenalty) peakPenalty = penalty;
+      }
+      // UpdateAccuracyPenalty step 2: decay toward target
+      if (penalty >= target) {
+        const tau = recoveryTime(w, crouch, iIdx);
+        if (tau > 0.0001) penalty = target + (penalty - target) * Math.exp(-(ln10 / tau) * dt);
+        else penalty = target;
+      } else {
+        penalty = target;
+      }
+      // step 4: continuous recoil index decay
+      if (flIdx > 0) {
+        if ((t - lastShot) > (w.cycle + dt)) {
+          flIdx *= Math.exp(-2 * ln10 * dt);
+          if (flIdx <= 0.1) { flIdx = 0; iIdx = 0; }
+        }
+      }
+      data.push([t, Math.atan(clamp(penalty + w.spread, 0, 1)) * DEG]);
+      if (recover90 === null && t > burstEnd && penalty <= target + 0.1 * (peakPenalty - target)) {
+        recover90 = t - burstEnd;
+      }
+    }
+    return { data, burstEnd, xMax, peakDeg: Math.atan(clamp(peakPenalty + w.spread, 0, 1)) * DEG, peakPenalty, recover90 };
+  }
+
+  function renderSpray() {
+    const w = WEAPONS[$('sprayWeapon').value];
+    const stand = simulateSpray(w, false, 30);
+    const crouch = simulateSpray(w, true, 30);
+    const maxDeg = Math.max(stand.peakDeg, crouch.peakDeg);
+    const axis = niceAxis(maxDeg * 1.25, 4);
+    const xMax = Math.ceil(stand.xMax * 2) / 2;
+    const xStep = xMax <= 4 ? 0.5 : 1;
+    const series = [
+      { name: 'Standing', color: '#f2b84b', data: stand.data, width: 2.7, format: v => `${v.toFixed(2)}°` },
+      { name: 'Crouched', color: '#58a6ff', data: crouch.data, width: 2.2, dash: '7 5', opacity: 0.9, format: v => `${v.toFixed(2)}°` }
+    ];
+    renderChart({
+      svgId: 'spraySvg', wrapId: 'sprayWrap', tipId: 'sprayTip', legendId: 'sprayLegend',
+      x: { min: 0, max: xMax, ticks: ticksByStep(0, xMax, xStep), format: t => xStep < 1 ? t.toFixed(1) : t.toFixed(0), label: 'Time (s)' },
+      left: Object.assign({ label: 'Cone half-angle (deg)', format: t => t.toFixed(1) + '°' }, axis),
+      xBands: [{ x0: 0, x1: stand.burstEnd, fill: '#ff6b81', opacity: 0.05 }],
+      vLines: [{ x: stand.burstEnd, color: '#ff6b81', opacity: 0.5, label: `burst ends ${stand.burstEnd.toFixed(2)} s`, dx: 6 }],
+      series,
+      tooltipTitle: x => `t = ${x.toFixed(2)} s`
+    });
+    renderChips('sprayStats', [
+      { label: '30-shot burst', value: `${stand.burstEnd.toFixed(2)} s` },
+      { label: 'Standing peak', value: `${stand.peakDeg.toFixed(2)}°`, color: '#f2b84b' },
+      { label: 'Crouched peak', value: `${crouch.peakDeg.toFixed(2)}°`, color: '#58a6ff' },
+      { label: '90% recovered after burst', value: stand.recover90 !== null ? `+${stand.recover90.toFixed(2)} s` : '—' }
+    ]);
+  }
+
+  // ================================================================ 4. Aim punch
+  class UniformRandomStream {
+    constructor(seed) { this.setSeed(seed); }
+    setSeed(seed) {
+      let idum = seed < 0 ? seed : -seed;
+      if (idum === 0) idum = -1;
+      const iv = new Array(32).fill(0);
+      for (let j = 32 + 7; j >= 0; --j) {
+        const k = Math.trunc(idum / 127773);
+        idum = 16807 * (idum - k * 127773) - 2836 * k;
+        if (idum < 0) idum += 2147483647;
+        if (j < 32) iv[j] = idum;
+      }
+      this.idum = idum;
+      this.iy = iv[0];
+      this.iv = iv;
+    }
+    randomFloat(minVal, maxVal) {
+      if (this.idum === 0) this.setSeed(1);
+      const k = Math.trunc(this.idum / 127773);
+      this.idum = 16807 * (this.idum - k * 127773) - 2836 * k;
+      if (this.idum < 0) this.idum += 2147483647;
+      let j = Math.trunc(this.iy / (1 + Math.trunc((2147483647 - 1) / 32)));
+      if (j < 0) j = 0;
+      if (j >= 32) j = 31;
+      this.iy = this.iv[j];
+      this.iv[j] = this.idum;
+      let fl = this.iy * (1.0 / 2147483647);
+      if (fl > (1.0 - 1.2e-7)) fl = 1.0 - 1.2e-7;
+      return minVal + fl * (maxVal - minVal);
+    }
+  }
+
+  function generateRecoilTable(w) {
+    const rng = new UniformRandomStream(w.recoilSeed);
+    let prevAngle = 0, prevMag = 0;
+    const out = [];
+    for (let i = 0; i < 64; i++) {
+      let angle = w.recoilAngle + rng.randomFloat(-w.recoilAngleVar, w.recoilAngleVar);
+      let mag = w.recoilMag + rng.randomFloat(-w.recoilMagVar, w.recoilMagVar);
+      if (w.fullAuto && i >= 1) {
+        angle = prevAngle + (angle - prevAngle) * 0.55;
+        mag = prevMag + (mag - prevMag) * 0.55;
+      }
+      if (w.fullAuto && i < 4) {
+        mag *= (i * 0.25 * 0.25 + 0.75);
+      }
+      out.push({ angle, mag });
+      prevAngle = angle; prevMag = mag;
+    }
+    return out;
+  }
+
+  function decayAimPunch(st, dt, dampingRate) {
+    dampingRate = dampingRate || 4.5;
+    const kSub = 1 / 128;
+    const steps = Math.max(1, Math.round(dt / kSub));
+    const stepDt = dt / steps;
+    const angleDecay = Math.exp(-8 * stepDt);
+    const velDecay = Math.exp(-dampingRate * stepDt);
+    for (let s = 0; s < steps; s++) {
+      st.pitch *= angleDecay; st.yaw *= angleDecay;
+      const magSqr = st.pitch * st.pitch + st.yaw * st.yaw;
+      if (magSqr <= 0.140625) {
+        st.pitch = 0; st.yaw = 0;
+      } else {
+        const scale = 1 - (0.140625 / magSqr);
+        st.pitch *= scale; st.yaw *= scale;
+      }
+      st.vp *= velDecay; st.vy *= velDecay;
+      const velMag = Math.sqrt(st.vp * st.vp + st.vy * st.vy);
+      if (velMag < 0.03125) { st.vp = 0; st.vy = 0; }
+      st.pitch += st.vp * stepDt;
+      st.yaw += st.vy * stepDt;
+      st.pitch = clamp(st.pitch, -89, 89);
+      st.yaw = clamp(st.yaw, -89, 89);
+    }
+  }
+
+  function simulateAimPunch(w, shots) {
+    const dt = 1 / 64;
+    const table = generateRecoilTable(w);
+    const tickGap = Math.ceil(w.cycle / dt - 1e-9);
+    const burstEnd = (shots - 1) * tickGap * dt;
+    const xMax = burstEnd + 1.1;
+    const st = { pitch: 0, yaw: 0, vp: 0, vy: 0 };
+    const dataMag = [], dataUp = [];
+    let shotIdx = 0, peakMag = 0, peakUp = 0, peakT = 0, settleT = null;
+    const maxTicks = Math.ceil(xMax / dt);
+    for (let n = 0; n <= maxTicks; n++) {
+      const t = n * dt;
+      if (shotIdx < shots && n === shotIdx * tickGap) {
+        const e = table[shotIdx & 63];
+        const rad = e.angle * Math.PI / 180;
+        const kick = e.mag * 0.055;
+        st.pitch -= Math.cos(rad) * kick;
+        st.yaw -= Math.sin(rad) * kick;
+        st.vp -= Math.cos(rad) * e.mag * 1.10;
+        st.vy -= Math.sin(rad) * e.mag * 1.10;
+        shotIdx++;
+      }
+      decayAimPunch(st, dt, 4.5);
+      const mag = 2 * Math.hypot(st.pitch, st.yaw);
+      const up = -2 * st.pitch;
+      dataMag.push([t, mag]);
+      dataUp.push([t, up]);
+      if (mag > peakMag) { peakMag = mag; peakT = t; }
+      if (up > peakUp) peakUp = up;
+      if (settleT === null && t > burstEnd && mag < 0.05) settleT = t - burstEnd;
+    }
+    // single shot peak with fresh state & first table entry
+    const st1 = { pitch: 0, yaw: 0, vp: 0, vy: 0 };
+    let singlePeak = 0;
+    const e0 = table[0];
+    const rad0 = e0.angle * Math.PI / 180;
+    st1.pitch -= Math.cos(rad0) * (e0.mag * 0.055);
+    st1.yaw -= Math.sin(rad0) * (e0.mag * 0.055);
+    st1.vp -= Math.cos(rad0) * e0.mag * 1.10;
+    st1.vy -= Math.sin(rad0) * e0.mag * 1.10;
+    singlePeak = Math.max(singlePeak, 2 * Math.hypot(st1.pitch, st1.yaw));
+    for (let n = 0; n < 64; n++) {
+      decayAimPunch(st1, dt, 4.5);
+      singlePeak = Math.max(singlePeak, 2 * Math.hypot(st1.pitch, st1.yaw));
+    }
+    return { dataMag, dataUp, burstEnd, xMax, peakMag, peakT, singlePeak, settleT };
+  }
+
+  function renderPunch() {
+    const w = WEAPONS[$('punchWeapon').value];
+    const sim = simulateAimPunch(w, 30);
+    const axis = niceAxis(sim.peakMag * 1.2, 5);
+    const xMax = Math.ceil(sim.xMax * 2) / 2;
+    const xStep = xMax <= 4 ? 0.5 : 1;
+    const series = [
+      { name: 'View kick magnitude (2×)', color: '#ff6b81', data: sim.dataMag, width: 2.7, format: v => `${v.toFixed(2)}°` },
+      { name: 'Upward pitch component', color: '#f2b84b', data: sim.dataUp, width: 2, dash: '6 4', format: v => `${v.toFixed(2)}°` }
+    ];
+    const markers = [
+      { x: sim.peakT, y: sim.peakMag, color: '#ff6b81', label: `peak ${sim.peakMag.toFixed(1)}°`, dx: 8, dy: 12, bold: true }
+    ];
+    renderChart({
+      svgId: 'punchSvg', wrapId: 'punchWrap', tipId: 'punchTip', legendId: 'punchLegend',
+      x: { min: 0, max: xMax, ticks: ticksByStep(0, xMax, xStep), format: t => xStep < 1 ? t.toFixed(1) : t.toFixed(0), label: 'Time (s)' },
+      left: Object.assign({ label: 'Camera view kick (deg)', format: t => t.toFixed(0) + '°' }, axis),
+      xBands: [{ x0: 0, x1: sim.burstEnd, fill: '#ff6b81', opacity: 0.05 }],
+      vLines: [{ x: sim.burstEnd, color: '#ff6b81', opacity: 0.5, label: `last shot ${sim.burstEnd.toFixed(2)} s`, dx: 6 }],
+      series, markers,
+      tooltipTitle: x => `t = ${x.toFixed(2)} s`
+    });
+    renderChips('punchStats', [
+      { label: 'Single-shot view peak', value: `${sim.singlePeak.toFixed(2)}°` },
+      { label: '30-shot view peak', value: `${sim.peakMag.toFixed(1)}°`, color: '#ff6b81' },
+      { label: 'Peak time', value: `${sim.peakT.toFixed(2)} s` },
+      { label: 'Settles after last shot', value: sim.settleT !== null ? `+${sim.settleT.toFixed(2)} s` : '—' }
+    ]);
+  }
+
+  // ================================================================ 5. Turning inaccuracy
+  function turnStep(D, deltaDeg) {
+    D *= 0.9;
+    if (D < 1e-5) D = 0;
+    if (deltaDeg > 1) D += clamp((deltaDeg - 1) / 179, 0, 1);
+    return clamp(D, 0, 1);
+  }
+
+  function renderTurn() {
+    const mode = $('turnMode').value;
+    const series = [];
+    const markers = [];
+    const vLines = [];
+    const stats = [];
+    if (mode === 'steady') {
+      const dt = 1 / 64;
+      const data = [];
+      let marker300 = 0, marker500 = 0, marker1000 = 0;
+      for (let r = 0; r <= 1500; r += 2) {
+        const delta = r * dt;
+        let frac = 0;
+        if (delta > 1) frac = clamp((delta - 1) / 179, 0, 1);
+        const D = clamp(frac * 10, 0, 1);
+        const y = Math.atan(D) * DEG;
+        data.push([r, y]);
+        if (r === 300) marker300 = y;
+        if (r === 500) marker500 = y;
+        if (r === 1000) marker1000 = y;
+      }
+      series.push({ name: 'Steady turn penalty', color: '#b392f0', data, width: 2.8, format: v => `${v.toFixed(1)}° (scalar ${Math.tan(v / DEG).toFixed(3)})` });
+      markers.push(
+        { x: 500, y: marker500, color: '#b392f0', label: `500°/s → ${marker500.toFixed(1)}°`, dx: 8, dy: -10, bold: true },
+        { x: 1000, y: marker1000, color: '#b392f0', label: `1000°/s → ${marker1000.toFixed(1)}°`, dx: -8, dy: 18, anchor: 'end' }
+      );
+      vLines.push(
+        { x: 64, color: '#49d69b', opacity: 0.45, label: 'onset 64°/s (>1°/tick)' },
+        { x: 1209.6, color: '#ff6b81', opacity: 0.45, label: 'saturation ≈1210°/s', anchor: 'end', dx: -5 }
+      );
+      renderChart({
+        svgId: 'turnSvg', wrapId: 'turnWrap', tipId: 'turnTip', legendId: 'turnLegend',
+        x: { min: 0, max: 1500, ticks: ticksByStep(0, 1500, 200), format: t => t.toFixed(0), label: 'Turn rate (deg/s)' },
+        left: { min: 0, max: 45, ticks: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45], label: 'Added cone half-angle (deg)', format: t => t.toFixed(0) + '°' },
+        vLines, series, markers,
+        tooltipTitle: x => `turn rate = ${x.toFixed(0)} °/s (Δ${(x / 64).toFixed(2)}° per tick)`
+      });
+      stats.push(
+        { label: 'Onset (1°/tick)', value: '64 °/s' },
+        { label: 'At 300°/s', value: `${marker300.toFixed(1)}°` },
+        { label: 'At 500°/s', value: `${marker500.toFixed(1)}°`, color: '#b392f0' },
+        { label: 'Saturation', value: '≈1210 °/s → 45°' }
+      );
+    } else {
+      const dt = 1 / 64;
+      const flickTicks = 6;
+      const totalTicks = 60;
+      const data = [[0, 0]];
+      let D = 0, peak = 0, peakT = 0, under5 = null;
+      const flickEnd = flickTicks * dt;
+      for (let n = 1; n <= totalTicks; n++) {
+        const t = n * dt;
+        const delta = n <= flickTicks ? 90 / flickTicks : 0;
+        D = turnStep(D, delta);
+        const deg = Math.atan(D) * DEG;
+        data.push([t, deg]);
+        if (deg > peak) { peak = deg; peakT = t; }
+        if (under5 === null && n > flickTicks && deg < 5) under5 = t - flickEnd;
+      }
+      series.push({ name: 'Turning penalty after flick', color: '#b392f0', data, width: 2.8, format: v => `${v.toFixed(1)}° (scalar ${Math.tan(v / DEG).toFixed(3)})` });
+      markers.push({ x: peakT, y: peak, color: '#b392f0', label: `peak ${peak.toFixed(1)}°`, dx: 8, dy: -8, bold: true });
+      vLines.push({ x: flickEnd, color: '#93a0b4', opacity: 0.55, label: 'flick ends (94 ms)' });
+      renderChart({
+        svgId: 'turnSvg', wrapId: 'turnWrap', tipId: 'turnTip', legendId: 'turnLegend',
+        x: { min: 0, max: 0.8, ticks: ticksByStep(0, 0.8, 0.1), format: t => t.toFixed(1), label: 'Time (s)' },
+        left: { min: 0, max: 25, ticks: [0, 5, 10, 15, 20, 25], label: 'Added cone half-angle (deg)', format: t => t.toFixed(0) + '°' },
+        xBands: [{ x0: 0, x1: flickEnd, fill: '#b392f0', opacity: 0.05 }],
+        vLines, series, markers,
+        tooltipTitle: x => `t = ${x.toFixed(3)} s`
+      });
+      stats.push(
+        { label: 'Flick', value: '90° in 6 ticks (93.8 ms)' },
+        { label: 'Peak penalty', value: `${peak.toFixed(1)}°`, color: '#b392f0' },
+        { label: 'Scalar peak', value: Math.tan(peak / DEG).toFixed(3) },
+        { label: 'Decay below 5°', value: under5 !== null ? `+${under5.toFixed(2)} s after flick` : '—' }
+      );
+    }
+    renderChips('turnStats', stats);
+  }
+
+  // ================================================================ 6. Damage falloff
+  const ZONES = {
+    chest_kevlar: { label: 'Chest · Kevlar', mult: 1.0, armored: true },
+    chest_unarmored: { label: 'Chest · unarmored', mult: 1.0, armored: false },
+    stomach_kevlar: { label: 'Stomach · Kevlar', mult: 1.25, armored: true },
+    head_unarmored: { label: 'Head · unarmored', mult: 4.0, armored: false },
+    head_helmet: { label: 'Head · helmet + Kevlar', mult: 4.0, armored: true },
+    legs: { label: 'Legs · unarmored', mult: 0.75, armored: false }
+  };
+
+  function renderDamage() {
+    const zone = ZONES[$('dmgZone').value];
+    const xMax = 6000;
+    let globalMax = 0;
+    const series = ALL_KEYS.map((key, i) => {
+      const w = WEAPONS[key];
+      const data = [];
+      const maxDist = Math.min(w.range, xMax);
+      for (let d = 0; d <= maxDist + 1e-9; d += 20) {
+        const raw = w.dmg * Math.pow(w.rangeMod, d / 500);
+        let dmg = raw * zone.mult;
+        if (zone.armored) dmg *= w.armorRatio * 0.5;
+        data.push([d, dmg]);
+        if (dmg > globalMax) globalMax = dmg;
+      }
+      return {
+        name: w.name, color: PALETTE[i], data, width: 2.6,
+        format: v => {
+          if (v < 1) return '<1 HP';
+          const hp = Math.floor(v);
+          if (hp < 1) return '<1 HP · stops';
+          const hits = Math.ceil(100 / hp);
+          return `${hp} HP · ${hits} hit${hits > 1 ? 's' : ''} to kill`;
+        }
+      };
+    });
+    const axis = niceAxis(globalMax * 1.1, 5);
+    const hLines = [];
+    if (100 > axis.min && 100 < axis.max) hLines.push({ y: 100, color: '#e8edf5', opacity: 0.35, label: '100 HP' });
+    renderChart({
+      svgId: 'dmgSvg', wrapId: 'dmgWrap', tipId: 'dmgTip', legendId: 'dmgLegend',
+      x: { min: 0, max: xMax, ticks: ticksByStep(0, xMax, 1000), format: t => t.toFixed(0), label: 'Distance (Hammer units)' },
+      left: Object.assign({ label: 'Health damage (HP)', format: t => t.toFixed(0) }, axis),
+      hLines, series,
+      tooltipTitle: x => `${zone.label} · distance ${Math.round(x)} u`
+    });
+  }
+
+  // ================================================================ 7. Wall penetration
+  const MATERIALS = [
+    { id: 'wood',      label: 'Wood',      penMod: 3, dmgMod: 0.16, color: '#c98b56' },
+    { id: 'cardboard', label: 'Cardboard', penMod: 3, dmgMod: 0.10, color: '#d9c27c' },
+    { id: 'plastic',   label: 'Plastic',   penMod: 2, dmgMod: 0.16, color: '#58a6ff' },
+    { id: 'glass',     label: 'Glass',     penMod: 3, dmgMod: 0.05, color: '#8ee9f4' },
+    { id: 'concrete',  label: 'Concrete',  penMod: 1, dmgMod: 0.22, color: '#9aa4b2' },
+    { id: 'metal',     label: 'Metal',     penMod: 1, dmgMod: 0.20, color: '#ff6b81' }
+  ];
+
+  function penRemaining(w, mat, T) {
+    const inv = 1 / mat.penMod;
+    const powerTerm = Math.max(0, (3.0 / w.penPower) * 1.25);
+    const lostEntry = powerTerm * (inv * 3.0) + mat.dmgMod * w.dmg;
+    const lostDist = (T * T * inv) / 24.0;
+    const rem = w.dmg - (lostEntry + lostDist);
+    return rem < 1.0 ? 0 : rem;
+  }
+
+  function penMaxThickness(w, mat) {
+    const inv = 1 / mat.penMod;
+    const powerTerm = Math.max(0, (3.0 / w.penPower) * 1.25);
+    const lostEntry = powerTerm * (inv * 3.0) + mat.dmgMod * w.dmg;
+    const before = w.dmg - lostEntry;
+    if (before <= 1) return 0;
+    return Math.sqrt((before - 1) * 24 / inv);
+  }
+
+  function renderPen() {
+    const w = WEAPONS[$('penWeapon').value];
+    const maxT = Math.max(...MATERIALS.map(mat => penMaxThickness(w, mat)));
+    const xMax = Math.max(20, Math.ceil(maxT / 10) * 10);
+    const xStep = xMax <= 40 ? 5 : 10;
+    const axis = niceAxis(w.dmg * 1.08, 5);
+    const series = MATERIALS.map(mat => {
+      const data = [];
+      for (let t = 0; t <= xMax + 1e-9; t += 0.5) {
+        data.push([t, penRemaining(w, mat, t)]);
+      }
+      return {
+        name: mat.label, color: mat.color, data, width: 2.5,
+        format: v => v < 0.5 ? 'stops (<1 HP)' : `${v.toFixed(1)} dmg`
+      };
+    });
+    renderChart({
+      svgId: 'penSvg', wrapId: 'penWrap', tipId: 'penTip', legendId: 'penLegend',
+      x: { min: 0, max: xMax, ticks: ticksByStep(0, xMax, xStep), format: t => t.toFixed(0), label: 'Wall thickness (units)' },
+      left: Object.assign({ label: 'Remaining damage after wall', format: t => t.toFixed(0) }, axis),
+      series,
+      tooltipTitle: x => `${w.name} · thickness ${x.toFixed(1)} u`
+    });
+    const wood = MATERIALS[0], concrete = MATERIALS[4], glass = MATERIALS[3];
+    renderChips('penStats', [
+      { label: `${w.name} base dmg`, value: `${w.dmg}` },
+      { label: 'Pen power', value: `${w.penPower.toFixed(1)}` },
+      { label: 'Stops in glass at', value: `${penMaxThickness(w, glass).toFixed(1)} u`, color: glass.color },
+      { label: 'Stops in wood at', value: `${penMaxThickness(w, wood).toFixed(1)} u`, color: wood.color },
+      { label: 'Stops in concrete at', value: `${penMaxThickness(w, concrete).toFixed(1)} u`, color: concrete.color }
+    ]);
+  }
+
+  // ---------------------------------------------------------------- init / listeners
+  $('moveWeapon').addEventListener('change', renderMove);
+  $('jumpWeapon').addEventListener('change', renderJump);
+  $('sprayWeapon').addEventListener('change', renderSpray);
+  $('punchWeapon').addEventListener('change', renderPunch);
+  $('turnMode').addEventListener('change', renderTurn);
+  $('dmgZone').addEventListener('change', renderDamage);
+  $('penWeapon').addEventListener('change', renderPen);
+
+  renderMove();
+  renderJump();
+  renderSpray();
+  renderPunch();
+  renderTurn();
+  renderDamage();
+  renderPen();
+
+  // expose a tiny debug hook for verification (harmless)
+  window.__cs2graphs = { WEAPONS, generateRecoilTable, simulateMove, simulateJump, simulateSpray, simulateAimPunch };
+})();
+</script>
+</body>
+</html>

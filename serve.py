@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 # only the game is served (this server may be reachable from the internet): no directory listings, no other files
-PUBLIC = re.compile(r"^/(index\.html|style\.css|docs/[\w\-]+\.html|src/[\w\-./]+\.(js|json|png|jpg|jpeg|webp|bin|wav|mp3))?$")
+PUBLIC = re.compile(r"^/(index\.html|results\.html|style\.css|docs/[\w\-]+\.html|src/[\w\-./]+\.(js|json|png|jpg|jpeg|webp|bin|wav|mp3))?$")
 MAX_PLAYERS, MAX_ROOMS, MAX_MSG = 8, 100, 4096
 public_url = None  # set by --online
 
@@ -134,8 +134,58 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.websocket()
         elif path == "/info":
             self.info()
+        elif path == "/fullruns":
+            self.fullruns()
         else:
             super().do_GET()
+
+    def do_POST(self):
+        """Duel demos (src/demo.js): saved to research/demos/<session>/<round>.json. Only from this PC (localhost)."""
+        local = (self.headers.get("Host") or "").split(":")[0] in ("localhost", "127.0.0.1") and \
+            self.client_address[0] in ("127.0.0.1", "::1")
+        name = self.headers.get("X-Demo") or (parse_qs(urlsplit(self.path).query).get("name") or [""])[0]  # header, or ?name= (sendBeacon)
+        n = int(self.headers.get("Content-Length") or 0)
+        if urlsplit(self.path).path != "/demo" or not local or not re.fullmatch(r"[\w\-]{1,40}/r\d{1,5}", name) or not 0 < n <= 20_000_000:
+            self.send_error(403 if not local else 400)
+            return
+        try:
+            json.loads(data := self.rfile.read(n))
+        except ValueError:
+            self.send_error(400)
+            return
+        path = os.path.join(ROOT, "research", "demos", *name.split("/")) + ".json"
+        if name.startswith("full/"):  # Full drill runs are never overwritten (the browser's counter may have been reset)
+            k = int(name.split("/r")[1])
+            while os.path.exists(path):
+                k += 1
+                path = os.path.join(ROOT, "research", "demos", "full", f"r{k:03d}.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        self.send_response(204)
+        self.end_headers()
+
+    def fullruns(self):
+        """Every saved Full drill run (research/demos/full/*.json) for the feedback page. Only to this PC (localhost)."""
+        local = (self.headers.get("Host") or "").split(":")[0] in ("localhost", "127.0.0.1") and \
+            self.client_address[0] in ("127.0.0.1", "::1")
+        if not local:
+            self.send_error(403)
+            return
+        runs, folder = [], os.path.join(ROOT, "research", "demos", "full")
+        for fn in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if re.fullmatch(r"r\d{1,5}\.json", fn):
+                try:
+                    with open(os.path.join(folder, fn), encoding="utf-8") as f:
+                        runs.append(json.load(f))
+                except (OSError, ValueError):
+                    pass
+        body = json.dumps(runs).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def info(self):
         """Addresses friends can use. Only told to the host's own browser (localhost), not to visitors."""

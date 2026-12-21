@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS2 — Inaccuracy vs. Movement Velocity</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #121826;
+    --panel-2: #0f1420;
+    --border: #253046;
+    --text: #e8edf5;
+    --muted: #93a0b4;
+    --faint: #647086;
+    --blue: #58a6ff;
+    --amber: #f2b84b;
+    --red: #ff6b81;
+    --green: #49d69b;
+    --violet: #b392f0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 56px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+  h1 { font-size: clamp(22px, 3vw, 32px); margin: 0 0 4px; letter-spacing: -0.02em; font-weight: 700; }
+  .sub { color: var(--muted); font-size: 13.5px; max-width: 760px; }
+  .sub a { color: var(--blue); text-decoration: none; }
+  .sub a:hover { text-decoration: underline; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 11.5px; color: var(--muted);
+    border: 1px solid var(--border); background: var(--panel);
+    border-radius: 999px; padding: 5px 12px; white-space: nowrap;
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+  .card {
+    background: linear-gradient(180deg, #131a29 0%, #101623 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 20px;
+  }
+  .chart-card { padding: 16px 18px 14px; margin-bottom: 16px; }
+  .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .chart-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+  .chart-title span { color: var(--faint); font-weight: 400; font-size: 12.5px; margin-left: 8px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  label.ctl { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  select, input[type=range], button { font: inherit; color: var(--text); }
+  select {
+    background: #0c111b; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 28px 6px 10px; font-size: 12.5px; outline: none;
+  }
+  select:focus { border-color: var(--blue); }
+  input[type=checkbox] { accent-color: var(--blue); width: 15px; height: 15px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--muted); margin: 4px 0 4px; padding-left: 4px; }
+  .legend .item { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 22px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.dashed { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px) !important; height: 3px; }
+  .chart-wrap { position: relative; width: 100%; }
+  #chart { width: 100%; height: auto; display: block; user-select: none; }
+  #tooltip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity .08s;
+    background: rgba(10, 14, 22, .96); border: 1px solid #33415b; border-radius: 10px;
+    padding: 9px 11px; font-size: 12px; min-width: 205px; z-index: 5;
+    box-shadow: 0 10px 28px rgba(0,0,0,.45);
+  }
+  #tooltip .tt-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 6px; }
+  #tooltip .tt-row { display: flex; align-items: center; gap: 7px; justify-content: space-between; margin: 3px 0; }
+  #tooltip .tt-left { display: inline-flex; align-items: center; gap: 6px; color: #cfd8e6; }
+  #tooltip .tt-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+  #tooltip .mini-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0 0 14px; font-weight: 600; }
+
+  .lab-top { display: flex; gap: 18px; flex-wrap: wrap; }
+  .lab-sliders { flex: 1 1 300px; min-width: 250px; }
+  .slider-row { margin-bottom: 13px; }
+  .slider-row .lbl { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; }
+  .slider-row .lbl b { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--blue); cursor: pointer; }
+  .stance-row { display: flex; gap: 14px; align-items: center; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+
+  .readout { flex: 0 0 180px; background: var(--panel-2); border: 1px solid #202b40; border-radius: 12px; padding: 12px 14px; }
+  .big-num { font-size: 38px; font-weight: 720; letter-spacing: -0.035em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .big-num small { font-size: 18px; font-weight: 550; color: var(--muted); letter-spacing: 0; }
+  .readout .r-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .readout .r-line { border-top: 1px solid #202b40; margin-top: 10px; padding-top: 8px; display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .readout .r-line b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .comp-title { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin: 18px 0 7px; }
+  .comp-bar { display: flex; height: 13px; border-radius: 6px; overflow: hidden; background: #0a0e16; border: 1px solid #1f2a3d; }
+  .comp-seg { height: 100%; transition: width .12s; min-width: 0; }
+  .comp-items { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 9px; font-size: 12px; color: var(--muted); }
+  .comp-items .it { display: inline-flex; align-items: center; gap: 6px; }
+  .comp-items .it .k { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  .comp-items .it b { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  pre.formula {
+    margin: 0; padding: 13px 14px; background: #0a0e16; border: 1px solid #1f2a3d; border-radius: 11px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 11.8px; line-height: 1.62; color: #cbd6e8; overflow-x: auto; white-space: pre;
+  }
+  .formula .c { color: var(--faint); }
+  .formula .n { color: var(--amber); }
+  .formula .f { color: var(--blue); }
+  .notes { font-size: 12px; color: var(--muted); margin: 12px 0 0; padding-left: 18px; }
+  .notes li { margin: 4px 0; }
+  .notes b { color: #cfd8e6; font-weight: 600; }
+
+  table.snap { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px; }
+  table.snap th { text-align: right; color: var(--faint); font-weight: 500; font-size: 11px; padding: 4px 6px; border-bottom: 1px solid #202b40; }
+  table.snap th:first-child, table.snap td:first-child { text-align: left; }
+  table.snap td { text-align: right; padding: 5px 6px; border-bottom: 1px solid #182133; font-variant-numeric: tabular-nums; color: #cfd8e6; }
+  table.snap tr:last-child td { border-bottom: none; }
+  table.snap td.hl { color: var(--amber); font-weight: 600; }
+
+  footer { margin-top: 16px; font-size: 11.5px; color: var(--faint); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>CS2 — Inaccuracy vs. Movement Velocity</h1>
+      <div class="sub">
+        Reconstructed ground-movement penalty from
+        <a href="https://github.com/Hanzkii/cs2-reverse/blob/main/game/client/weapon_accuracy.cpp" target="_blank" rel="noopener">Hanzkii/cs2-reverse</a>
+        &nbsp;·&nbsp; <code>CWeaponAccuracyPipeline::GetInaccuracy</code> &amp; <code>CalculateStrafingInaccuracy</code>.
+        No firing recoil, turning or airborne penalty — pure velocity effect.
+        &nbsp;·&nbsp; <a href="mechanics_graphs.html">More mechanics graphs →</a><br>
+        <span style="color:#647086">Scenario note: this graph uses cs2-reverse's <code>AccuracyConVars</code> defaults (strafing on, bias 0.45, scale 0.65). Public CS2 convar dumps list <code>sv_strafing_inaccuracy_enabled = false</code>, bias <code>0.5</code>, scale <code>0.1</code> — so the strafing penalty is off in matchmaking by default.</span>
+      </div>
+    </div>
+    <div class="badge"><span class="dot"></span> Weapon VData: real CS2 values</div>
+  </header>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div class="chart-title">Cone half-angle vs. horizontal speed <span>max deviation = inaccuracy + intrinsic spread</span></div>
+      <div class="controls">
+        <label class="ctl">Weapon
+          <select id="weapon">
+            <option value="ak47" selected>AK-47</option>
+            <option value="m4a1s">M4A1-S</option>
+            <option value="galil">Galil AR</option>
+            <option value="awp">AWP (unscoped)</option>
+            <option value="deagle">Desert Eagle</option>
+            <option value="mp9">MP9</option>
+          </select>
+        </label>
+        <label class="ctl"><input type="checkbox" id="showCrouch" checked> Crouched (dashed)</label>
+      </div>
+    </div>
+    <div class="legend" id="legend">
+      <span class="item"><span class="swatch" style="background:#58a6ff"></span>0° forward / back</span>
+      <span class="item"><span class="swatch" style="background:#f2b84b"></span>45° diagonal</span>
+      <span class="item"><span class="swatch" style="background:#ff6b81"></span>90° pure sidestep</span>
+      <span class="item" style="color:#93a0b4"><span class="swatch dashed" style="color:#93a0b4"></span>Crouched (¼-power curve)</span>
+      <span class="item"><span class="mini-dot" style="width:8px;height:8px;border-radius:50%;background:#e8edf5;display:inline-block"></span>Weapon max speed</span>
+    </div>
+    <div class="chart-wrap" id="chartWrap">
+      <svg id="chart" viewBox="0 0 1000 560" role="img" aria-label="Graph of CS2 weapon inaccuracy versus movement velocity"></svg>
+      <div id="tooltip"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <h2>Movement lab</h2>
+      <div class="lab-top">
+        <div class="lab-sliders">
+          <div class="slider-row">
+            <div class="lbl"><span>Horizontal speed</span><b><span id="speedVal">130</span> u/s</b></div>
+            <input type="range" id="speed" min="0" max="250" step="1" value="130">
+          </div>
+          <div class="slider-row">
+            <div class="lbl"><span>Movement angle vs. view</span><b id="dirVal">90° · sidestep</b></div>
+            <input type="range" id="dir" min="0" max="90" step="1" value="90">
+          </div>
+          <div class="stance-row">
+            <label class="ctl"><input type="radio" name="stance" value="stand" checked> Standing</label>
+            <label class="ctl"><input type="radio" name="stance" value="crouch"> Crouched</label>
+            <span style="color:var(--faint);font-size:11.5px">30 m target distance assumed</span>
+          </div>
+        </div>
+        <div class="readout">
+          <div class="big-num" id="bigDeg">—<small>°</small></div>
+          <div class="r-sub">max cone half-angle</div>
+          <div class="r-line"><span>Engine scalar</span><b id="bigScalar">—</b></div>
+          <div class="r-line"><span>Offset @ 30 m</span><b id="bigOffset">—</b></div>
+        </div>
+      </div>
+
+      <div class="comp-title">Inaccuracy composition</div>
+      <div class="comp-bar">
+        <div class="comp-seg" id="segBase" style="background:#58a6ff"></div>
+        <div class="comp-seg" id="segMove" style="background:#f2b84b"></div>
+        <div class="comp-seg" id="segStrafe" style="background:#ff6b81"></div>
+        <div class="comp-seg" id="segSpread" style="background:#49d69b"></div>
+      </div>
+      <div class="comp-items">
+        <span class="it"><span class="k" style="background:#58a6ff"></span>Posture base <b id="vBase">—</b></span>
+        <span class="it"><span class="k" style="background:#f2b84b"></span>Speed ramp <b id="vMove">—</b></span>
+        <span class="it"><span class="k" style="background:#ff6b81"></span>Strafing <b id="vStrafe">—</b></span>
+        <span class="it"><span class="k" style="background:#49d69b"></span>Intrinsic spread <b id="vSpread">—</b></span>
+      </div>
+
+      <table class="snap" id="snapTable"></table>
+    </div>
+
+    <div class="card">
+      <h2>Exact function</h2>
+      <pre class="formula"><span class="c">// constants (client.dll ConVars)</span>
+bias = 0.45  scale = 0.65  refSpeed = 250
+
+low  = 0.34 * maxSpeed
+high = 0.95 * maxSpeed
+
+<span class="f">f</span>(s) = clamp((s - low) / (high - low), 0, 1)
+<span class="c">// crouching raises move factor to 0.25 power</span>
+f_crouch(s) = <span class="f">f</span>(s) ^ 0.25
+
+moveInacc = <span class="f">f</span>(s) * inaccuracy_move
+<span class="c">// angle: 0 = fwd/back, 90 = sideways</span>
+perp = 1 - |cos(angle)|
+strafeInacc = (s / 250) * perp ^ 0.45 * 0.65
+
+total = clamp(base + moveInacc + strafeInacc, 0, 1)
+base  = crouched ? inaccuracy_crouch
+                 : inaccuracy_stand
+
+half-angle = atan(total + spread)</pre>
+      <ul class="notes">
+        <li><b>Deadzone:</b> below 34% of weapon max speed there is zero movement penalty — this is what makes counter-strafing accurate.</li>
+        <li><b>Strafing is separate:</b> moving sideways adds up to <code>0.559</code> at 215 u/s (on top of the speed ramp), so direction matters as much as speed.</li>
+        <li><b>Crouch quirk:</b> above the deadzone, <code>f^0.25</code> spikes the move penalty; at real crouch-walk speed (~34% max) it is still inside the deadzone.</li>
+        <li><b>Airborne</b> adds a completely separate jump penalty (not shown: this chart is grounded movement only).</li>
+        <li>Values for AK-47 from CS2 VData: stand <code>0.00641</code>, crouch <code>0.00481</code>, move <code>0.17506</code>, max speed <code>215</code>, spread <code>0.0006</code>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <span>Source: Hanzkii/cs2-reverse — <code>game/client/weapon_accuracy.{h,cpp}</code>, <code>docs/16_weapon_inaccuracy_and_recoil_decay.md</code></span>
+    <span>Weapon stats: <code>tools/weapons_cs2.json</code></span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const WEAPONS = {
+    ak47:   { name: 'AK-47',          stand: 0.00641, crouch: 0.00481, move: 0.17506, max: 215, spread: 0.0006 },
+    m4a1s:  { name: 'M4A1-S',         stand: 0.0049,  crouch: 0.0041,  move: 0.09288, max: 225, spread: 0.0006 },
+    galil:  { name: 'Galil AR',       stand: 0.00877, crouch: 0.00658, move: 0.12356, max: 215, spread: 0.0006 },
+    awp:    { name: 'AWP (unscoped)', stand: 0.0808,  crouch: 0.0606,  move: 0.17648, max: 200, spread: 0.0002 },
+    deagle: { name: 'Desert Eagle',   stand: 0.0042,  crouch: 0.00218, move: 0.0481,  max: 230, spread: 0.002 },
+    mp9:    { name: 'MP9',            stand: 0.009,   crouch: 0.008,   move: 0.02904, max: 240, spread: 0.0006 }
+  };
+  const CV = { bias: 0.45, scale: 0.65, refSpeed: 250 };
+  const DIRS = [
+    { deg: 0,  color: '#58a6ff', label: '0° fwd/back' },
+    { deg: 45, color: '#f2b84b', label: '45° diagonal' },
+    { deg: 90, color: '#ff6b81', label: '90° sidestep' }
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function calc(w, speed, dirDeg, crouch) {
+    const low = 0.34 * w.max;
+    const high = 0.95 * w.max;
+    let f = 0;
+    if (speed > low) {
+      f = clamp((speed - low) / (high - low), 0, 1);
+      if (crouch) f = Math.pow(f, 0.25);
+    }
+    const base = crouch ? w.crouch : w.stand;
+    const move = f * w.move;
+    const perp = 1 - Math.abs(Math.cos(dirDeg * Math.PI / 180));
+    const strafe = (speed / CV.refSpeed) * Math.pow(clamp(perp, 0, 1), CV.bias) * CV.scale;
+    const inacc = clamp(base + move + strafe, 0, 1);
+    const total = inacc + w.spread;
+    const deg = Math.atan(total) * 180 / Math.PI;
+    return { base, move, strafe, spread: w.spread, inacc, total, deg, f, perp, low, high };
+  }
+
+  // ---------- Chart ----------
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = $('chart');
+  const W = 1000, H = 560;
+  const M = { l: 64, r: 86, t: 28, b: 62 };
+  const PW = W - M.l - M.r;
+  const PH = H - M.t - M.b;
+  const X_MAX = 250;
+  const Y_MAX = 45;
+  const xS = (s) => M.l + (s / X_MAX) * PW;
+  const yS = (d) => M.t + PH * (1 - d / Y_MAX);
+
+  function el(tag, attrs, parent) {
+    const n = document.createElementNS(SVG_NS, tag);
+    if (attrs) for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  let hoverData = [];
+
+  function renderChart() {
+    const w = WEAPONS[$('weapon').value];
+    const showCrouch = $('showCrouch').checked;
+    const low = 0.34 * w.max;
+    const high = 0.95 * w.max;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    const defs = el('defs', null, svg);
+    // grid horizontal
+    for (let d = 0; d <= Y_MAX; d += 5) {
+      const y = yS(d);
+      el('line', { x1: M.l, x2: M.l + PW, y1: y, y2: y, stroke: d === 0 ? '#3a475f' : '#ffffff0d', 'stroke-width': 1 }, svg);
+      el('text', { x: M.l - 12, y: y + 4, 'text-anchor': 'end', fill: '#8e9bb0', 'font-size': 12 }, svg).textContent = d + '°';
+    }
+    // background bands
+    const lowX = xS(low), highX = xS(high), maxX = xS(w.max);
+    el('rect', { x: M.l, y: M.t, width: lowX - M.l, height: PH, fill: '#49d69b', opacity: 0.055 }, svg);
+    el('rect', { x: lowX, y: M.t, width: highX - lowX, height: PH, fill: '#f2b84b', opacity: 0.05 }, svg);
+    el('rect', { x: highX, y: M.t, width: M.l + PW - highX, height: PH, fill: '#ff6b81', opacity: 0.05 }, svg);
+
+    // band labels
+    const bandY = M.t + PH - 12;
+    const bandLabel = (x, txt, fill) => el('text', { x, y: bandY, 'text-anchor': 'middle', fill, 'font-size': 10.5, 'letter-spacing': '0.1em', opacity: 0.75, 'font-weight': 600 }, svg).textContent = txt;
+    bandLabel((M.l + lowX) / 2, 'DEADZONE', '#7fe3bb');
+    bandLabel((lowX + highX) / 2, 'SPEED RAMP', '#f5cc7a');
+    bandLabel((highX + M.l + PW) / 2, 'FULL PENALTY', '#ff9bab');
+
+    // thresholds
+    [ [lowX, `0.34 × max = ${low.toFixed(1)} u/s`, 'start', 6, '#8ee9c4'],
+      [highX, `0.95 × max = ${high.toFixed(1)} u/s`, 'end', -6, '#ffb3c0'] ].forEach(([x, txt, anchor, dx, col]) => {
+      el('line', { x1: x, x2: x, y1: M.t, y2: M.t + PH, stroke: col, 'stroke-opacity': 0.45, 'stroke-width': 1.2, 'stroke-dasharray': '4 5' }, svg);
+      el('text', { x: x + dx, y: M.t + 17, 'text-anchor': anchor, fill: col, 'font-size': 11.5, opacity: 0.9 }, svg).textContent = txt;
+    });
+
+    // max speed marker line
+    el('line', { x1: maxX, x2: maxX, y1: M.t, y2: M.t + PH, stroke: '#e8edf5', 'stroke-opacity': 0.28, 'stroke-width': 1.2, 'stroke-dasharray': '2 4' }, svg);
+    el('text', { x: maxX, y: M.t + PH - 28, 'text-anchor': 'middle', fill: '#cfd8e6', 'font-size': 10.5, opacity: 0.8 }, svg).textContent = `max ${w.max} u/s`;
+
+    // x ticks
+    for (let s = 0; s <= X_MAX; s += 25) {
+      const x = xS(s);
+      el('line', { x1: x, x2: x, y1: M.t + PH, y2: M.t + PH + 5, stroke: '#3a475f', 'stroke-width': 1 }, svg);
+      el('text', { x, y: M.t + PH + 21, 'text-anchor': 'middle', fill: '#8e9bb0', 'font-size': 12 }, svg).textContent = s;
+    }
+    el('text', { x: M.l + PW / 2, y: H - 14, 'text-anchor': 'middle', fill: '#aab6c9', 'font-size': 12.5 }, svg).textContent = 'Horizontal ground speed (u/s)';
+    el('text', { x: 18, y: M.t + PH / 2, 'text-anchor': 'middle', fill: '#aab6c9', 'font-size': 12.5, transform: `rotate(-90 18 ${M.t + PH / 2})` }, svg).textContent = 'Max cone half-angle (degrees)';
+
+    // right axis: engine scalar tan(angle)
+    [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].forEach((v) => {
+      const d = Math.atan(v) * 180 / Math.PI;
+      if (d > Y_MAX) return;
+      const y = yS(d);
+      el('line', { x1: M.l + PW, x2: M.l + PW + 4, y1: y, y2: y, stroke: '#3a475f' }, svg);
+      el('text', { x: M.l + PW + 9, y: y + 4, fill: '#7d8a9f', 'font-size': 11 }, svg).textContent = v.toFixed(2).replace(/0$/, '');
+    });
+    el('text', { x: W - 14, y: M.t + PH / 2, 'text-anchor': 'middle', fill: '#aab6c9', 'font-size': 12, transform: `rotate(90 ${W - 14} ${M.t + PH / 2})` }, svg).textContent = 'Engine inaccuracy scalar';
+
+    // hover data prep
+    hoverData = [];
+
+    // draw curves
+    const samples = [];
+    for (let s = 0; s <= X_MAX; s += 1) samples.push(s);
+
+    DIRS.forEach(({ deg, color, label }) => {
+      const stances = [
+        { crouch: false, dash: null, width: 2.7, opacity: 1 },
+        ...(showCrouch ? [{ crouch: true, dash: '7 5', width: 2, opacity: 0.85 }] : [])
+      ];
+      stances.forEach(({ crouch, dash, width, opacity }) => {
+        let d = '';
+        samples.forEach((s, i) => {
+          const r = calc(w, s, deg, crouch);
+          d += (i === 0 ? 'M' : 'L') + xS(s).toFixed(2) + ',' + yS(r.deg).toFixed(2);
+        });
+        const attrs = { d, fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', opacity };
+        if (dash) attrs['stroke-dasharray'] = dash;
+        el('path', attrs, svg);
+
+        // dot at max speed
+        const rm = calc(w, w.max, deg, crouch);
+        el('circle', { cx: xS(w.max), cy: yS(rm.deg), r: crouch ? 3.1 : 4.2, fill: color, stroke: '#0f1420', 'stroke-width': 1.8, opacity }, svg);
+      });
+    });
+
+    // subtle base frame
+    el('line', { x1: M.l, x2: M.l + PW, y1: M.t + PH, y2: M.t + PH, stroke: '#3a475f', 'stroke-width': 1.2 }, svg);
+
+    // hover line + capture rect
+    const hoverLine = el('line', { id: 'hoverLine', x1: 0, x2: 0, y1: M.t, y2: M.t + PH, stroke: '#e8edf5', 'stroke-opacity': 0.45, 'stroke-width': 1, 'stroke-dasharray': '3 4', opacity: 0 }, svg);
+    const capture = el('rect', { x: M.l, y: M.t, width: PW, height: PH, fill: 'transparent', style: 'cursor: crosshair' }, svg);
+
+    const tooltip = $('tooltip');
+    const wrap = $('chartWrap');
+    const moveHandler = (e) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const vx = ((e.clientX - rect.left) / rect.width) * W;
+      const s = clamp(((vx - M.l) / PW) * X_MAX, 0, X_MAX);
+      const sRound = Math.round(s);
+      const px = xS(sRound);
+      hoverLine.setAttribute('x1', px);
+      hoverLine.setAttribute('x2', px);
+      hoverLine.setAttribute('opacity', 1);
+
+      let rows = '';
+      DIRS.forEach(({ deg, color, label }) => {
+        const st = calc(w, sRound, deg, false);
+        rows += `<div class="tt-row"><span class="tt-left"><span class="mini-dot" style="background:${color}"></span>${label} · stand</span><span class="tt-val">${st.deg.toFixed(1)}° <span style="color:#7d8a9f;font-weight:400">(${st.inacc.toFixed(3)})</span></span></div>`;
+        if (showCrouch) {
+          const cr = calc(w, sRound, deg, true);
+          rows += `<div class="tt-row"><span class="tt-left"><span class="mini-dot" style="background:${color};opacity:.55"></span>${label} · crouch</span><span class="tt-val">${cr.deg.toFixed(1)}° <span style="color:#7d8a9f;font-weight:400">(${cr.inacc.toFixed(3)})</span></span></div>`;
+        }
+      });
+      tooltip.innerHTML = `<div class="tt-title">Speed ${sRound} u/s · ${w.name}</div>${rows}`;
+      tooltip.style.opacity = 1;
+
+      const wrapRect = wrap.getBoundingClientRect();
+      const tipW = tooltip.offsetWidth;
+      let leftPx = (e.clientX - wrapRect.left) + 16;
+      if (leftPx + tipW > wrapRect.width - 4) leftPx = (e.clientX - wrapRect.left) - tipW - 16;
+      leftPx = clamp(leftPx, 4, wrapRect.width - tipW - 4);
+      tooltip.style.left = leftPx + 'px';
+      tooltip.style.top = '18px';
+    };
+    capture.addEventListener('mousemove', moveHandler);
+    capture.addEventListener('mouseleave', () => {
+      hoverLine.setAttribute('opacity', 0);
+      tooltip.style.opacity = 0;
+    });
+
+    updateLab();
+  }
+
+  // ---------- Movement lab ----------
+  let labSpeed = 130;
+  let labDir = 90;
+  let labCrouch = false;
+
+  function dirName(d) {
+    if (d === 0) return '0° · forward';
+    if (d === 90) return '90° · sidestep';
+    return d + '° · diagonal';
+  }
+
+  function updateLab() {
+    const w = WEAPONS[$('weapon').value];
+    const r = calc(w, labSpeed, labDir, labCrouch);
+    $('speedVal').textContent = labSpeed;
+    $('dirVal').textContent = dirName(labDir);
+
+    $('bigDeg').innerHTML = r.deg.toFixed(1) + '<small>°</small>';
+    $('bigScalar').textContent = r.inacc.toFixed(4);
+    const offsetM = 30 * Math.tan(r.deg * Math.PI / 180);
+    $('bigOffset').textContent = offsetM >= 1 ? '± ' + offsetM.toFixed(2) + ' m' : '± ' + Math.round(offsetM * 100) + ' cm';
+
+    const denom = r.total || 1;
+    const segs = [
+      ['segBase', r.base], ['segMove', r.move], ['segStrafe', r.strafe], ['segSpread', r.spread]
+    ];
+    segs.forEach(([id, val]) => {
+      $(id).style.width = (val / denom * 100).toFixed(2) + '%';
+    });
+    $('vBase').textContent = r.base.toFixed(5);
+    $('vMove').textContent = r.move.toFixed(5);
+    $('vStrafe').textContent = r.strafe.toFixed(5);
+    $('vSpread').textContent = r.spread.toFixed(4);
+
+    // snapshot table
+    const lowS = Math.round(0.34 * w.max), highS = Math.round(0.95 * w.max);
+    const speeds = Array.from(new Set([
+      0, lowS, Math.round((lowS + highS) / 2), highS, w.max
+    ])).sort((a, b) => a - b);
+    let html = `<tr><th>Speed</th><th>Move factor</th><th>Inaccuracy</th><th>Half-angle</th></tr>`;
+    speeds.forEach((s) => {
+      const row = calc(w, s, labDir, labCrouch);
+      const isKey = s === lowS || s === highS || s === w.max;
+      html += `<tr><td>${s} u/s</td><td>${row.f.toFixed(3)}</td><td>${row.inacc.toFixed(4)}</td><td class="${isKey ? 'hl' : ''}">${row.deg.toFixed(2)}°</td></tr>`;
+    });
+    $('snapTable').innerHTML = html;
+  }
+
+  $('weapon').addEventListener('change', renderChart);
+  $('showCrouch').addEventListener('change', renderChart);
+  $('speed').addEventListener('input', (e) => { labSpeed = +e.target.value; updateLab(); });
+  $('dir').addEventListener('input', (e) => { labDir = +e.target.value; updateLab(); });
+  document.querySelectorAll('input[name=stance]').forEach((r) => {
+    r.addEventListener('change', (e) => { labCrouch = e.target.value === 'crouch'; updateLab(); });
+  });
+
+  renderChart();
+})();
+</script>
+</body>
+</html>

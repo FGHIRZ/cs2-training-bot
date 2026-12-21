@@ -1,3 +1,7 @@
+import { showReport } from './aimcheck.js';
+import { showSensReport } from './senscal.js';
+import { showDodgeReport, showEvadeReport } from './drills.js';
+import { showFullReport } from './fulldrill.js';
 import { BOT_PRESETS } from './config.js';
 import { MAPS, DUEL_MAPS } from './maps.js';
 import { cleanRoom } from './net/online.js';
@@ -83,7 +87,7 @@ export function mountBotTuner(box, presetSel, prefix, state, onChange) {
     BOT_SLIDERS.map(([k, label, min, max, step]) => k === '#' ? `<h4 class="bot-group">${label}</h4>` :
     `<div class="row" data-k="${k}"><label><span class="lbl">${label}</span><small class="hint hidden"></small></label><span class="ctl"><input type="range" id="${id(k)}" min="${min}" max="${max}" step="${step}"><output id="${id(k)}-o"></output></span></div>`).join('') +
     `<div class="row" data-k="counterStrafe"><label>Counter-strafes before shooting</label><input type="checkbox" id="${id('counterStrafe')}"></div>`;
-  const params = () => state.preset === 'custom' ? state.custom : BOT_PRESETS[state.preset];
+  const params = () => state.preset === 'custom' ? state.custom : BOT_PRESETS[state.preset] || BOT_PRESETS.hard; // hardpro shows Hard
   const refresh = () => {
     const p = params();
     presetSel.value = state.preset;
@@ -94,7 +98,7 @@ export function mountBotTuner(box, presetSel, prefix, state, onChange) {
     $(id('counterStrafe')).checked = p.counterStrafe;
   };
   const toCustom = () => {
-    if (state.preset !== 'custom') { state.custom = { ...BOT_PRESETS[state.preset] }; state.preset = 'custom'; }
+    if (state.preset !== 'custom') { state.custom = { ...(BOT_PRESETS[state.preset] || BOT_PRESETS.hard) }; state.preset = 'custom'; }
   };
   presetSel.addEventListener('input', () => {
     if (presetSel.value === 'custom') state.custom = { ...(BOT_PRESETS[state.preset] || state.custom) };
@@ -165,9 +169,15 @@ export function initMenu(game) {
       el.classList.toggle('hidden', !el.dataset.when.split(' ').some(t => tags.has(t)));
     const site = s.mode === 'spec' && s.specRounds === 'site';
     const aim = s.mode === 'spec' && s.specRounds === 'aim';
+    if (s.mode === 'd-check') showReport();
+    if (s.mode === 'd-sens') showSensReport();
+    if (s.mode === 'd-dodge' || s.mode === 'd-duel') showDodgeReport(s.mode.slice(2));
+    if (s.mode === 'd-evade') showEvadeReport();
+    if (s.mode === 'd-full') showFullReport();
     $('specA-label').textContent = aim ? 'Shooter (AK-47)' : site ? 'CTs (blue, M4A4)' : 'Blue bot (M4A4)';
     $('specB-label').textContent = site ? 'Ts (orange, AK-47)' : 'Orange bot (AK-47)';
-    $('mode-title').textContent = { duel: 'Duel', spray: 'Spray lab', strafe: 'Counter-strafe', spec: 'Spectate', online: 'Online', aimtest: 'Aim test' }[s.mode] || 'Duel';
+    $('mode-title').textContent = { duel: 'Duel', bomb: 'Bomb site', spray: 'Spray lab', strafe: 'Moving dummies', spec: 'Spectate', online: 'Online', aimtest: 'Aim test',
+      'd-check': 'Aim check', 'd-sens': 'Sensitivity finder', 'd-strafe': 'Counter-strafe', 'd-peek': 'Jiggle & shoulder peek', 'd-transfer': 'Spray transfer', 'd-dodge': 'Dodge & tap', 'd-duel': 'Dodge duel', 'd-evade': 'Survive', 'd-full': 'Full drill' }[s.mode] || 'Duel';
   };
 
   const mapSel = $('map'), setupSel = $('setup');
@@ -190,6 +200,16 @@ export function initMenu(game) {
   };
   bind('setup', 'setup');
   bind('botRole', 'botRole');
+  bind('recordDemos', 'recordDemos', s, v => v, 'checked');
+  bind('bombMap', 'bombMap');
+  bind('bombSide', 'bombSide');
+  bind('bombEnemies', 'bombEnemies', s, v => +v);
+  bind('drillTime', 'drillTime', s, v => +v);
+  bind('drillReps', 'drillReps', s, v => +v);
+  bind('surviveTime', 'surviveTime', s, v => +v);
+  bind('evadeReps', 'evadeReps', s, v => +v);
+  bind('fullLen', 'fullLen');
+  bind('fullStart', 'fullStart');
   bind('specA', 'specA');
   bind('specB', 'specB');
   bind('specRounds', 'specRounds', s, v => v, 'value', () => showForMode());
@@ -205,6 +225,8 @@ export function initMenu(game) {
   bind('sens', 'sens', s, v => Math.max(0.01, parseFloat(v) || 1));
   bind('volume', 'volume', s, parseFloat);
   bind('showSpeed', 'showSpeed', s, v => v, 'checked');
+  bind('keyLayout', 'keyLayout');
+  bind('stretch', 'stretch', s, v => v, 'checked', () => game.resize());
   bind('showTracers', 'showTracers', s, v => v, 'checked');
   bind('showPattern', 'showPattern', s, v => v, 'checked');
   bind('ch-size', 'size', s.crosshair, parseFloat);

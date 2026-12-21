@@ -3,9 +3,10 @@ import { MOVE } from './config.js';
 
 const AX = ['x', 'y', 'z'];
 
-// Ray vs axis-aligned box (slab test). Returns {t, axis, sign} of the entry face, or null.
-export function rayAABB(o, d, min, max, maxT = Infinity) {
-  let tmin = -Infinity, tmax = Infinity, axis = -1, sign = 0;
+// Ray vs axis-aligned box (slab test). Returns the full interval {tmin, tmax, axis, sign, exitAxis, exitSign}
+// or null. `axis/sign` describe the entry face normal, `exitAxis/exitSign` the exit face normal.
+export function rayAABBInterval(o, d, min, max, maxT = Infinity) {
+  let tmin = -Infinity, tmax = Infinity, axis = -1, sign = 0, exitAxis = -1, exitSign = 0;
   for (let a = 0; a < 3; a++) {
     const k = AX[a], od = o[k], dd = d[k];
     if (Math.abs(dd) < 1e-12) {
@@ -15,11 +16,17 @@ export function rayAABB(o, d, min, max, maxT = Infinity) {
     let t1 = (min[k] - od) / dd, t2 = (max[k] - od) / dd, s = -1;
     if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
     if (t1 > tmin) { tmin = t1; axis = a; sign = s; }
-    if (t2 < tmax) tmax = t2;
+    if (t2 < tmax) { tmax = t2; exitAxis = a; exitSign = -s; }
     if (tmin > tmax) return null;
   }
   if (tmax < 0 || tmin < 0 || tmin > maxT) return null;
-  return { t: tmin, axis, sign };
+  return { tmin, tmax, axis, sign, exitAxis, exitSign };
+}
+
+// Ray vs axis-aligned box (slab test). Returns {t, axis, sign} of the entry face, or null.
+export function rayAABB(o, d, min, max, maxT = Infinity) {
+  const h = rayAABBInterval(o, d, min, max, maxT);
+  return h ? { t: h.tmin, axis: h.axis, sign: h.sign } : null;
 }
 
 export class World {
@@ -39,10 +46,33 @@ export class World {
   raycast(o, d, maxT = Infinity) {
     let best = null;
     for (const b of this.boxes) {
+      if (b.clip) continue; // player clips stop movement only: bullets and sight go through
       const h = rayAABB(o, d, b.min, b.max, best ? best.t : maxT);
       if (h && (!best || h.t < best.t)) { best = h; best.box = b; }
     }
     return best;
+  }
+  // All solid intervals along the ray, sorted and with overlapping intervals merged (for bullet penetration).
+  raycastIntervals(o, d, maxT = Infinity) {
+    const raw = [];
+    for (const b of this.boxes) {
+      if (b.clip) continue;
+      const h = rayAABBInterval(o, d, b.min, b.max, maxT);
+      if (h && h.tmax > h.tmin) raw.push({ ...h, box: b });
+    }
+    raw.sort((a, b) => a.tmin - b.tmin || a.tmax - b.tmax);
+    const out = [];
+    for (const h of raw) {
+      const last = out[out.length - 1];
+      if (last && h.tmin <= last.tmax + 1e-4) {
+        if (h.tmax > last.tmax) {
+          last.tmax = h.tmax;
+          last.exitAxis = h.exitAxis;
+          last.exitSign = h.exitSign;
+        }
+      } else out.push({ ...h });
+    }
+    return out;
   }
   // true if the segment a->b is unobstructed
   los(a, b) {

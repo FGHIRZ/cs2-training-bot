@@ -1,12 +1,18 @@
 import * as THREE from './three.js';
-import { DT, MOVE, WEAPONS, BOT_PRESETS, DEFAULT_SETTINGS, YAW_DEG_PER_COUNT, UNITS_PER_M, AIM_PUNCH, FIRE_RANGE } from './config.js';
+import { DT, MOVE, WEAPONS, BOT_PRESETS, DEFAULT_SETTINGS, YAW_DEG_PER_COUNT, UNITS_PER_M, AIM_PUNCH, FIRE_RANGE, PENETRATION } from './config.js';
 import { World, Body, dirFromAngles, anglesTo } from './physics.js';
 import { MAPS, buildMap, validateSetups, moveBox } from './maps.js';
 const LANE_APPROACHES = { hold: 'holds deep', offAngle: 'holds an off-angle', tight: 'tight-peeks', wide: 'wide-peeks', bait: 'baits, then peeks the other side', slow: 'clears slowly', fast: 'clears fast' };
 import { AimCalibration } from './aimcal.js';
+import { DemoRecorder } from './demo.js';
 import { AimTest } from './aimtest/drills.js';
+import { Drill } from './drills.js';
+import { AimCheck } from './aimcheck.js';
+import { SensCal } from './senscal.js';
+import { FullDrill } from './fulldrill.js';
 import { loadProfile, installProfile } from './aimtest/profile.js';
-import { WeaponState, computeDamage, addFlinch } from './weapon.js';
+import { WeaponState, evaluateDamage, addFlinch } from './weapon.js';
+import { penetrateSurface } from './ballistics.js';
 import { HitboxRig } from './hitboxes.js';
 import { Bot } from './bot/index.js';
 import { STYLE_NAMES } from './bot/movement.js';
@@ -43,6 +49,8 @@ const STORE = 'duelTrainer.settings.v1';
 // Like a T economy that can't always afford it, each T buys a helmet with this chance: at 0.3 Ts won 49.7% over
 // ~700 rounds (Basin 1v1 / 3v3 / 5v5, Quarry 3v3). No helmets at all: Ts ~42%.
 const T_HELMET = 0.3;
+// Bomb site mode (you vs bots): seconds to plant from the round start, to plant, until it goes off, to defuse
+const BOMB = { plantWindow: 60, plant: 3, timer: 30, defuse: 5 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 // the hold spot closest to a position (post-plant: the planter holds near the bomb)
 const nearestSpot = (spots, vis, pos) => {
@@ -109,6 +117,7 @@ class Game {
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.autoClear = false;
 
+    this.demo = new DemoRecorder(this); // duel demos (demo.js)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xa9bccd);
     this.scene.fog = new THREE.Fog(0xa9bccd, 3500, 9000);
@@ -168,7 +177,12 @@ class Game {
   // ---------------------------------------------------------------- settings
   loadStored() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } }
   saveSettings() { try { localStorage.setItem(STORE, JSON.stringify(this.settings)); } catch { /* private mode */ } }
-  botParams() { return this.settings.botPreset === 'custom' ? this.settings.bot : BOT_PRESETS[this.settings.botPreset] || BOT_PRESETS.medium; }
+  botParams() {
+    const pr = this.settings.botPreset;
+    if (pr === 'hardpro') return BOT_PRESETS[this.duelLevel || 'hard']; // Hard / Pro: switches every round (startRound)
+    return pr === 'custom' ? this.settings.bot : BOT_PRESETS[pr] || BOT_PRESETS.medium;
+  }
+  duelLevelName() { const pr = this.settings.botPreset === 'hardpro' ? this.duelLevel || 'hard' : this.settings.botPreset; return pr[0].toUpperCase() + pr.slice(1); }
   applySettings() {
     applyCrosshair(this.settings.crosshair);
     this.sound.setVolume(this.settings.volume);
@@ -182,6 +196,8 @@ class Game {
     if (mode === 'spec' && this.settings.specRounds === 'aim') return 'aimrange';
     if (mode === 'spec' && this.settings.specRounds === 'lane') return 'lane';
     if (mode === 'aimtest') return 'aimrange';
+    if (mode?.startsWith('d-')) return 'drills'; // Exercises (drills.js)
+    if (mode === 'bomb') return MAPS[this.settings.bombMap]?.sites ? this.settings.bombMap : 'depot';
     if (mode === 'spec' && this.settings.specRounds === 'site') return MAPS[this.settings.specMap]?.sites ? this.settings.specMap : 'quarry';
     if (mode === 'online') return this.net?.map || (MAPS[this.settings.onlineMap]?.setups?.length ? this.settings.onlineMap : 'yard');
     return mode === 'duel' || mode === 'spec' ? this.duelMap() : 'range';
@@ -257,8 +273,11 @@ class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.vmCamera.aspect = w / h; this.vmCamera.updateProjectionMatrix();
+    // 4:3 stretched (settings.stretch): the view is made for a 4:3 screen (same vertical field of view, 90° wide
+    // instead of 106°) and drawn across the whole window, so everything looks wider, as on a stretched monitor
+    const aspect = this.settings?.stretch ? 4 / 3 : w / h;
+    this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
+    this.vmCamera.aspect = aspect; this.vmCamera.updateProjectionMatrix();
   }
 
   buildViewmodel() {
@@ -457,8 +476,10 @@ class Game {
     if ((mode === 'online') !== (this.mode === 'online')) this.mapId = null; // online skips the bots' map analysis: load afresh
     this.mode = mode;
     this.clearBots(); this.clearDecals();
+    this.demo.cur = null; this.removeBombMesh(); this.bombUse = null;
     if (this.aimCal) { this.aimCal.dispose(); this.aimCal = null; }
     if (this.aimTest) { this.aimTest.dispose(); this.aimTest = null; }
+    if (this.drill) { this.drill.dispose(); this.drill = null; }
     this.lockMove = false;
     this.loadMap(this.mapFor(mode));
     const p = this.player;
@@ -474,6 +495,9 @@ class Game {
       this.duel = { phase: 'idle', score: { you: 0, bot: 0 }, round: 0 };
       this.bots.push(new Bot(this, this.botParams()));
       this.startRound();
+    } else if (mode === 'bomb') {
+      this.bomb = { score: { you: 0, bot: 0 }, round: 0, phase: 'idle' };
+      this.startBombRound();
     } else if (mode === 'spec') {
       // two bots fight each other on the duel setups; the player is out of the world
       p.alive = false;
@@ -507,6 +531,8 @@ class Game {
       this.spray = { cur: null, last: null, lastShot: -10 };
     } else if (mode === 'aimtest') {
       this.aimTest = new AimTest(this);
+    } else if (mode.startsWith('d-')) {
+      this.drill = mode === 'd-check' ? new AimCheck(this) : mode === 'd-sens' ? new SensCal(this) : mode === 'd-full' ? new FullDrill(this) : new Drill(this, mode.slice(2));
     } else if (mode === 'strafe') {
       p.spawn(0, 0, 180);
       this.strafe = { decelStart: null, prevSpeed: 0, log: [], lastStop: NaN, respawn: [] };
@@ -517,7 +543,7 @@ class Game {
         this.bots.push(b);
       }
     }
-    if (mode !== 'duel') for (const w of Object.values(p.weapons)) w.infinite = true;
+    if (mode !== 'duel' && mode !== 'bomb') for (const w of Object.values(p.weapons)) w.infinite = true;
     this.drawPattern();
     $('pattern').classList.toggle('show', mode === 'spray' && this.settings.showPattern);
   }
@@ -527,18 +553,26 @@ class Game {
     const d = this.duel, map = MAPS[this.mapId], p = this.player, bot = this.bots[0];
     const s = map.setups.find(x => x.id === this.settings.setup) || pick(map.setups);
     let role = this.settings.botRole;
-    if (role === 'mix') role = pick(['peek', 'peek', 'hold', 'jiggle']);
+    // half the rounds you defend (the bot peeks or jiggles), half you attack (swing out of your cover, or come from
+    // the bot's side into the spot you usually hold)
+    if (role === 'mix') role = pick(['peek', 'jiggle', 'hold', 'attack']);
     const path = s.bot.path, home = path[0], peek = path[path.length - 1];
     const gy = (x, z) => this.world.groundHeight(x, z);
     const peekEye = new THREE.Vector3(peek[0], gy(...peek) + 64, peek[1]);
     const holdEye = new THREE.Vector3(s.player.hold[0], gy(...s.player.hold) + 64, s.player.hold[1]);
     const FREEZE = 1.2;
+    if (this.settings.botPreset === 'hardpro') this.duelLevel = d.round % 2 ? 'pro' : 'hard'; // round 1 Hard, 2 Pro, ...
     bot.p = this.botParams();
     if (role === 'hold') {
       const [x, z] = s.player.cover;
       const a = anglesTo(new THREE.Vector3(x, gy(x, z) + 64, z), peekEye);
       p.spawn(x, z, a.yaw, a.pitch);
       bot.spawn(peek[0], peek[1], 'hold', { path: [peek], lookAt: holdEye });
+    } else if (role === 'attack') {
+      // sides swapped: you start where the bot usually does and walk its path; it holds your spot, aimed at its peek
+      const a = anglesTo(new THREE.Vector3(home[0], gy(...home) + 64, home[1]), peekEye);
+      p.spawn(home[0], home[1], a.yaw, a.pitch);
+      bot.spawn(s.player.hold[0], s.player.hold[1], 'hold', { path: [s.player.hold], lookAt: peekEye });
     } else {
       const a = anglesTo(holdEye, peekEye);
       p.spawn(s.player.hold[0], s.player.hold[1], a.yaw, a.pitch);
@@ -551,7 +585,13 @@ class Game {
       setup: s, role, liveAt: this.now + FREEZE, visibleAt: null, firstShotAt: null, firstShotHit: null,
       dmgGiven: 0, hitsGiven: 0, dmgTaken: 0, hitsTaken: 0, killHead: false,
     };
-    const roleText = { peek: 'Bot will peek you — hold the angle', hold: 'Bot is holding — peek it', jiggle: 'Bot jiggle-peeks — be ready' }[role];
+    if (this.settings.recordDemos) this.demo.begin({
+      round: d.round, map: this.mapId, setup: s.id, setupName: s.name, role, liveAt: this.now + FREEZE,
+      level: this.settings.botPreset === 'hardpro' ? this.duelLevel : this.settings.botPreset, botParams: { ...bot.p },
+      sens: this.settings.sens, setupData: { player: s.player, bot: s.bot },
+    });
+    else this.demo.cur = null;
+    const roleText = { peek: 'Bot will peek you — hold the angle', hold: 'Bot is holding — peek it', jiggle: 'Bot jiggle-peeks — be ready', attack: 'You attack from its side — it holds your spot' }[role];
     this.setCenter(`Round ${d.round}`, `${s.name}\n${roleText}`);
   }
 
@@ -560,13 +600,14 @@ class Game {
     if (d.phase === 'freeze' && this.now >= r.liveAt) {
       d.phase = 'live'; this.frozen = false; this.setCenter('', ''); this.sound.roundStart();
     } else if (d.phase === 'live') {
-      if (!r.visibleAt && bot.alive && this.playerSees(bot)) r.visibleAt = this.now;
+      if (!r.visibleAt && bot.alive && this.playerSees(bot)) { r.visibleAt = this.now; this.demo.event('youSeeFirst'); }
       if (!p.alive) this.endRound('loss');
       else if (!bot.alive) this.endRound('win');
       else if (this.now - r.liveAt > 40) this.endRound('draw');
     } else if (d.phase === 'end' && this.now >= d.nextAt) {
       this.startRound();
     }
+    if (d.phase !== 'end') this.demo.tick();
   }
 
   endRound(result) {
@@ -590,6 +631,246 @@ class Game {
     }
     lines.push(`Dealt ${r.dmgGiven} in ${r.hitsGiven} hit${r.hitsGiven === 1 ? '' : 's'} · Took ${r.dmgTaken} in ${r.hitsTaken}`);
     this.setCenter(main, lines.join('\n'), result === 'win' ? '#6fff8e' : result === 'loss' ? '#ff6b6b' : '#fff');
+    this.demo.tick(); // the final tick (the dead player / bot)
+    this.demo.end(result, {
+      visibleAt: r.visibleAt && r.visibleAt - r.liveAt, firstShotAt: r.firstShotAt && r.firstShotAt - r.liveAt, firstShotHit: r.firstShotHit,
+      dmgGiven: r.dmgGiven, hitsGiven: r.hitsGiven, dmgTaken: r.dmgTaken, hitsTaken: r.hitsTaken, killHead: r.killHead,
+      duration: this.now - r.liveAt,
+    });
+  }
+
+  // ---------------------------------------------------------------- bomb site (you vs bots)
+  // You against 1-3 bots on a site map. Ts have BOMB.plantWindow s to plant: hold E standing in the site for
+  // BOMB.plant s. Then the bomb goes off after BOMB.timer s unless a CT holds E on it for BOMB.defuse s. Planting
+  // and defusing lock your movement, and getting shot or shooting starts them over. Side: T, CT, or switching every
+  // round. The bots play the site-round behaviours (spectate): Ts clear or rush through an entry, CTs hold a spot,
+  // then the Ts hold around the bomb or the CTs retake it.
+  startBombRound() {
+    const B = this.bomb, def = MAPS[this.mapId], s = this.settings, p = this.player;
+    this.removeBombMesh(); this.lockMove = false; this.bombUse = null;
+    if (!this.meta) { // sight lines still computing (once per map, then cached): wait for them
+      B.phase = 'wait'; this.frozen = true; this.round = { type: 'bomb', waiting: true };
+      this.setCenter('Analysing the map…', 'computing sight lines (only the first time on this map)'); return;
+    }
+    B.round++;
+    const side = s.bombSide === 'switch' ? (B.round % 2 ? 'T' : 'CT') : s.bombSide === 'CT' ? 'CT' : 'T';
+    // Hard / Pro switches every 2 rounds when you switch sides (so you meet both levels on both sides)
+    if (s.botPreset === 'hardpro') this.duelLevel = Math.floor((B.round - 1) / (s.bombSide === 'switch' ? 2 : 1)) % 2 ? 'pro' : 'hard';
+    const P = this.botParams(), n = Math.max(1, Math.min(3, +s.bombEnemies || 1));
+    const botsT = side === 'CT';
+    this.clearBots();
+    for (let i = 0; i < n; i++) {
+      const b = new Bot(this, P, botsT ? 0xd9822b : 0x3d7fe0, botsT ? 'rifle' : 'rifle2');
+      b.side = botsT ? 'T' : 'CT';
+      this.bots.push(b);
+    }
+    for (const b of this.bots) b.allies = this.bots;
+    const siteKey = pick(Object.keys(def.sites));
+    const site = siteContext(this, siteKey), ctx = { game: this, nav: this.nav, vis: this.meta.vis, site };
+    const FREEZE = 2, liveAt = this.now + FREEZE;
+    const g = this.nav.pos(site.goal), look = new THREE.Vector3(g.x, g.y + MOVE.standEye, g.z);
+    // you
+    const [px, pz] = this.spawnSlots(side === 'T' ? def.spawns.attack : def.spawns.defend, 1)[0];
+    const a = anglesTo(new THREE.Vector3(px, this.world.groundHeight(px, pz) + 64, pz), look);
+    p.spawn(px, pz, a.yaw, 0);
+    // the bots
+    const slots = this.spawnSlots(botsT ? def.spawns.attack : def.spawns.defend, n);
+    const L = this.learner;
+    if (botsT) {
+      const rush = Math.random() < 0.5;
+      let entry = null;
+      this.bots.forEach((b, i) => {
+        const k = new Knowledge(this.meta); k.setStatic(L ? L.attackPrior(site, P.metaKnowledge ?? 0) : site.holdPrior);
+        b.spawn(slots[i][0], slots[i][1], 'nav', { know: k, lookAt: look });
+        let e = entry;
+        if (i > 0 && site.atkEntries.length > 1 && Math.random() < 0.3) e = pick(site.atkEntries.filter(x => x.index !== entry)).index;
+        b.behavior = new ClearBehavior(b, ctx, { rush, entry: e, startAt: liveAt });
+        if (i === 0) entry = b.behavior.entry;
+      });
+    } else {
+      const spots = [];
+      const far = (sp) => spots.every(o => Math.hypot(this.nav.x[o.node] - this.nav.x[sp.node], this.nav.z[o.node] - this.nav.z[sp.node]) > 300);
+      this.bots.forEach((b, i) => {
+        let spot = null;
+        for (let t = 0; t < 25 && !spot; t++) { const c = pickSoft(site.spots); if (c && far(c)) spot = c; }
+        spot ||= site.spots.find(far) || site.spots[0];
+        spots.push(spot);
+        const k = new Knowledge(this.meta); k.setFronts(site.routes.map(r => ({ ...r, w: 1 })), liveAt);
+        b.spawn(slots[i][0], slots[i][1], 'nav', { know: k, lookAt: look });
+        b.behavior = new HoldBehavior(b, ctx, { spot });
+      });
+    }
+    for (const b of this.bots) b.helmet = true;
+    this.round = {
+      type: 'bomb', side, siteKey, site, ctx, liveAt, endAt: liveAt + BOMB.plantWindow,
+      planted: false, plant: 0, defuse: 0, bombAt: 0, bombPos: null, kills: [],
+      dmgGiven: 0, hitsGiven: 0, dmgTaken: 0, hitsTaken: 0,
+    };
+    B.phase = 'freeze'; this.frozen = true;
+    if (s.recordDemos) this.demo.begin({
+      round: B.round, map: this.mapId, setup: 'bomb-' + siteKey, setupName: `${siteKey} site`, role: 'bomb-' + side, liveAt,
+      level: s.botPreset === 'hardpro' ? this.duelLevel : s.botPreset, botParams: { ...P }, sens: s.sens, enemies: n,
+    });
+    this.setCenter(`Round ${B.round} · you are ${side === 'T' ? 'T (attack)' : 'CT (defend)'}${n > 1 ? ` · 1v${n}` : ''}`,
+      side === 'T' ? `Plant within ${BOMB.plantWindow} s: hold E standing in the ${siteKey} site (${BOMB.plant} s)`
+        : `Stop the plant. If they plant: hold E on the bomb (${BOMB.defuse} s) before it goes off (${BOMB.timer} s)`,
+      side === 'T' ? '#ffb26b' : '#7fb2ff');
+  }
+
+  bombTick() {
+    const B = this.bomb, r = this.round, p = this.player, now = this.now;
+    if (r.waiting) { if (this.meta) this.startBombRound(); return; }
+    if (B.phase === 'freeze' && now >= r.liveAt) {
+      B.phase = 'live'; this.frozen = false; this.setCenter('', ''); this.sound.roundStart();
+    } else if (B.phase === 'live') {
+      const bots = this.bots.filter(b => b.alive), youT = r.side === 'T';
+      const holdE = p.alive && this.keys.has('KeyE') && p.body.onGround;
+      const calm = (who) => now - (who.lastHurtAt ?? -9) > 0.05; // shot this tick: start over
+      const notFiring = now - p.weapon.lastShot > 0.15;
+      let end = null;
+      this.lockMove = false; this.bombUse = null;
+      for (const b of this.bots) b.usingBomb = false;
+      if (!r.planted) {
+        if (!p.alive) end = [youT ? 'CT' : 'T', 'kill'];
+        else if (!bots.length) end = [youT ? 'T' : 'CT', 'kill'];
+        else {
+          let planter = null;
+          if (youT) {
+            const ok = holdE && inArea(r.site.area, p.body.pos.x, p.body.pos.z) && calm(p) && notFiring;
+            if (ok && r.plant === 0) this.bombSound('plantStart', p); // once per attempt: let go early and it was a fake
+            r.plant = ok ? r.plant + DT : 0;
+            this.lockMove = ok;
+            this.bombUse = ok ? { kind: 'plant', k: r.plant / BOMB.plant } : null;
+            if (ok) planter = p;
+          } else {
+            let best = 0;
+            for (const b of bots) {
+              const inSite = inArea(r.site.area, b.body.pos.x, b.body.pos.z);
+              const was = b.plantProg;
+              if (!inSite || !calm(b)) b.plantProg = 0; else if (b.seenAt === null) b.plantProg += DT;
+              if (!was && b.plantProg > 0) this.bombSound('plantStart', b);
+              b.usingBomb = b.plantProg > 0;
+              if (b.plantProg > best) { best = b.plantProg; planter = b; }
+            }
+            r.plant = best;
+          }
+          if (r.plant >= BOMB.plant) this.bombPlanted(planter);
+          else if (now >= r.endAt) end = ['CT', 'time'];
+        }
+      } else {
+        const onBomb = (who) => Math.hypot(who.body.pos.x - r.bombPos.x, who.body.pos.z - r.bombPos.z) < 70 && Math.abs(who.body.pos.y - r.bombPos.y) < 50;
+        const ctsAlive = youT ? bots.length : (p.alive ? 1 : 0);
+        if (!ctsAlive) end = ['T', 'kill'];
+        else if (now >= r.bombAt) end = ['T', 'bomb'];
+        else {
+          if (!youT) {
+            const ok = holdE && onBomb(p) && calm(p) && notFiring;
+            if (ok && r.defuse === 0) this.bombSound('defuseStart', p); // a tap on the bomb is a fake defuse
+            r.defuse = ok ? r.defuse + DT : 0;
+            this.lockMove = ok;
+            this.bombUse = ok ? { kind: 'defuse', k: r.defuse / BOMB.defuse } : null;
+          } else {
+            let best = 0;
+            for (const b of bots) {
+              const was = b.plantProg;
+              if (!onBomb(b) || !calm(b)) b.plantProg = 0; else if (b.seenAt === null) b.plantProg += DT;
+              if (!was && b.plantProg > 0) this.bombSound('defuseStart', b);
+              b.usingBomb = b.plantProg > 0;
+              best = Math.max(best, b.plantProg);
+            }
+            r.defuse = best;
+          }
+          if (r.defuse >= BOMB.defuse) { end = ['CT', 'defuse']; if (!this.headless) this.sound.defused(r.bombPos); }
+          // the timer beep, faster and faster: once a second at the plant, about 8 a second at the end
+          if (!end && now >= r.nextBeep) {
+            const f = Math.max(0, (r.bombAt - now) / BOMB.timer);
+            r.nextBeep = now + 0.12 + 0.88 * f ** 1.4;
+            r.beepAt = now;
+            if (!this.headless) this.sound.bombBeep(r.bombPos, f < 0.1);
+          }
+          if (this.bombMesh) this.bombMesh.material.emissiveIntensity = now - (r.beepAt ?? -9) < 0.06 ? 2.5 : 0.25;
+        }
+      }
+      if (end) this.endBombRound(...end);
+    } else if (B.phase === 'end' && now >= B.nextAt) {
+      this.startBombRound();
+    }
+    if (B.phase !== 'end') this.demo.tick();
+  }
+
+  bombPlanted(planter) {
+    const r = this.round, vis = r.ctx.vis;
+    r.planted = true; r.bombAt = this.now + BOMB.timer; r.bombPos = planter.body.pos.clone(); r.plant = BOMB.plant;
+    r.nextBeep = this.now + 1;
+    this.lockMove = false; this.bombUse = null;
+    if (!this.headless) this.sound.planted(r.bombPos);
+    const bombNode = this.nav.nearest(r.bombPos);
+    for (const b of this.bots) b.plantProg = 0;
+    if (r.side === 'CT') { // bot Ts hold around the site, each on its own spot near where it stands
+      const taken = [], d2 = (a, c) => (a.x - c.x) ** 2 + (a.z - c.z) ** 2;
+      for (const b of this.bots) {
+        if (!b.alive) continue;
+        const spot = [...r.site.spots].filter(sp => taken.every(t => Math.hypot(vis.pos(t.k).x - vis.pos(sp.k).x, vis.pos(t.k).z - vis.pos(sp.k).z) > 200))
+          .sort((a, c) => d2(vis.pos(a.k), b.body.pos) - d2(vis.pos(c.k), b.body.pos))[0] || r.site.spots[0];
+        taken.push(spot);
+        b.behavior = new HoldBehavior(b, r.ctx, { spot });
+      }
+    } else { // bot CTs know where the bomb is and come for it
+      r.retake = Math.random() < 0.5 ? 'clear' : 'rush';
+      for (const b of this.bots) {
+        if (!b.alive) continue;
+        b.know.contactSpots(r.site.inside);
+        b.behavior = new ClearBehavior(b, r.ctx, { rush: r.retake === 'rush', entry: -1, goal: bombNode });
+      }
+    }
+    // the bomb: a small red box with a blinking light
+    const m = this.bombMesh = new THREE.Mesh(new THREE.BoxGeometry(14, 7, 10), new THREE.MeshStandardMaterial({ color: 0x6b1d1d, emissive: 0xff2020, emissiveIntensity: 0.4 }));
+    m.position.set(r.bombPos.x, r.bombPos.y + 3.5, r.bombPos.z);
+    this.scene.add(m);
+    this.demo.event('planted', { by: planter === this.player ? 'you' : 'bot', x: Math.round(r.bombPos.x), z: Math.round(r.bombPos.z) });
+    if (!this.headless) this.sound.roundStart?.();
+    this.setCenter('Bomb planted', r.side === 'T' ? `Hold the site: it goes off in ${BOMB.timer} s` : `Defuse it: hold E on the bomb for ${BOMB.defuse} s (${BOMB.timer} s left)`, '#ff6b6b');
+    if (!this.headless) setTimeout(() => { if (this.round === r && this.bomb.phase === 'live') this.setCenter('', ''); }, 1800);
+  }
+
+  // A bomb sound (plant or defuse starting) from `who` (you or a bot). Everyone hears it: you through the speakers,
+  // the bots as a noise to turn to (Bot.notice). What the bots make of the start of a plant / defuse they can't see:
+  //  - bot CTs hearing a plant start: most rush the site to stop it (so a let-go plant is a fake that pulls them in)
+  //  - bot Ts hearing a defuse start: most leave their spot and rush the bomb (a tap on the bomb baits them)
+  bombSound(kind, who) {
+    const r = this.round, pos = who.body.pos.clone().setY(who.body.pos.y + 20);
+    if (!this.headless) this.sound[kind](pos);
+    this.demo.event(kind, { by: who === this.player ? 'you' : 'bot' });
+    if (who !== this.player) return;
+    for (const b of this.bots) {
+      if (!b.alive) continue;
+      b.notice('bomb', pos, this.now);
+      if (b.seenAt !== null || b.pushedOnSound || Math.random() > (kind === 'plantStart' ? 0.65 : 0.75)) continue;
+      b.pushedOnSound = true;
+      const goal = kind === 'plantStart' ? r.site.goal : this.nav.nearest(r.bombPos);
+      b.behavior = new ClearBehavior(b, r.ctx, { rush: true, entry: -1, goal });
+    }
+  }
+
+  removeBombMesh() {
+    if (!this.bombMesh) return;
+    this.scene.remove(this.bombMesh); this.bombMesh.geometry.dispose(); this.bombMesh.material.dispose(); this.bombMesh = null;
+  }
+
+  endBombRound(winner, why) {
+    const B = this.bomb, r = this.round, won = winner === r.side;
+    B.phase = 'end'; B.nextAt = this.now + 3; this.frozen = true; this.lockMove = false;
+    if (won) B.score.you++; else B.score.bot++;
+    r.winner = winner; r.why = why;
+    const text = {
+      kill: winner === 'CT' ? 'all Ts down' : 'all CTs down', time: 'time ran out, no plant',
+      bomb: 'the bomb went off', defuse: 'bomb defused',
+    }[why];
+    this.demo.tick();
+    this.demo.end(won ? 'win' : 'loss', { side: r.side, winner, why, planted: r.planted, duration: this.now - r.liveAt, dmgGiven: r.dmgGiven, dmgTaken: r.dmgTaken });
+    if (why === 'bomb' && !this.headless) this.sound.explode(r.bombPos);
+    this.bombUse = null; for (const b of this.bots) b.usingBomb = false;
+    this.setCenter(won ? 'Round won' : 'Round lost', `${winner === 'CT' ? 'CTs' : 'Ts'} win: ${text}`, won ? '#6fff8e' : '#ff6b6b');
   }
 
   // ---------------------------------------------------------------- spectate
@@ -619,7 +900,7 @@ class Game {
     const s = map.setups.find(x => x.id === this.settings.setup) || pick(map.setups);
     let role = this.settings.botRole;
     if (role === 'mix') role = pick(['peek', 'peek', 'jiggle']);
-    if (role === 'hold') role = 'peek'; // someone has to move: "bot holds" becomes a plain peek here
+    if (role === 'hold' || role === 'attack') role = 'peek'; // someone has to move: "bot holds" becomes a plain peek here
     sp.round++;
     const peeker = this.specBot(sp.round % 2 ? 'B' : 'A'), holder = peeker.target;
     for (const b of this.bots) b.p = this.specParams(b.team);
@@ -1050,13 +1331,14 @@ class Game {
   // bot bullet hitting another bot (spectate)
   botHitsBot(shooter, hit, now) {
     const v = hit.bot, head = hit.group === 'head', st = this.spec.stats[shooter.specId];
-    const dmg = computeDamage(shooter.weapon.def, hit.group, hit.t, v.armor > 0, v.helmet);
-    addFlinch(v, shooter.weapon.def, hit.group, hit.t, v.armor > 0, v.helmet); // aim punch when tagged, as for the player
-    v.damage(dmg);
+    const def = shooter.weapon.def;
+    const preArmor = v.armor > 0, preHelmet = v.helmet;
+    addFlinch(v, def, hit.group, hit.t, preArmor, preHelmet, def.damage, hit.damage);
+    v.takeHit(def, hit.group, hit.damage);
     v.body.tag(hit.group);
     this.aimCal?.onHit(shooter, v, head, now);
     st.hits++; if (head) st.heads++;
-    if (this.specView === shooter.specId) { this.hitmarker(head); this.sound.hit(head, v.armor > 0, v.helmet); }
+    if (this.specView === shooter.specId) { this.hitmarker(head); this.sound.hit(head, preArmor, preHelmet); }
     if (!v.alive) {
       st.kills++; if (head) st.hsKills++;
       if (this.round?.type === 'site') this.round.kills?.push({ killer: shooter.body.pos.clone(), victim: v.body.pos.clone() });
@@ -1108,7 +1390,7 @@ class Game {
       p.rig.anim.step(DT, b.vel, p.yaw, b.duck, b.onGround, p.pitch + p.aimPunch);
       p.aimPunch *= Math.exp(-AIM_PUNCH.decay * DT);
       if (p.aimPunch < 0.001) p.aimPunch = 0;
-      p.weapon.update(DT, now, b);
+      p.weapon.update(DT, now, b, { yaw: p.yaw, pitch: p.pitch });
       if (p.weapon.infinite && p.weapon.ammo === 0 && !p.weapon.reloading) p.weapon.startReload(now);
       // a reload started (R key, empty-mag auto reload, dry fire): play the CS2 reload viewmodel clip + sounds
       const rl = p.weapon.reloading;
@@ -1132,9 +1414,11 @@ class Game {
     }
 
     if (this.mode === 'duel') this.duelTick();
+    else if (this.mode === 'bomb') this.bombTick();
     else if (this.mode === 'spray') this.sprayTick();
     else if (this.mode === 'strafe') this.strafeTick();
     else if (this.mode === 'aimtest') this.aimTest?.tick();
+    else if (this.drill) this.drill.tick();
     else if (this.mode === 'spec') this.specTick();
     else if (this.mode === 'online') this.net?.tick();
   }
@@ -1271,7 +1555,7 @@ class Game {
   // ---------------------------------------------------------------- shooting
   handleFire(now) {
     const p = this.player, w = p.weapon;
-    if (!p.alive || this.frozen) { this.clickQueued = this.stabQueued = false; return; }
+    if (!p.alive || this.frozen || this.bombUse) { this.clickQueued = this.stabQueued = false; return; } // bombUse: planting / defusing
     if (w.def.melee) {
       // knife: Mouse2 stabs (takes priority), Mouse1 slashes; both repeat while held
       if (this.mouseRightDown && w.canFire(now, true)) this.playerMelee(now, true);
@@ -1322,6 +1606,83 @@ class Game {
     return best;
   }
 
+  // CS2 bullet trace with air distance falloff (rangeModifier^(d/500)) and material penetration
+  // (server.dll EvaluateBulletPenetration). Entities behind penetrable walls can be hit; `damage` on the
+  // returned hit is the post-wall, post-distance-falloff damage before hitgroup / armor scaling.
+  traceShot(origin, dir, { bots = false, player = false, skip = null, team = null, def = null, baseDamage = def?.damage ?? 0 } = {}) {
+    const maxT = def?.maxRange ?? 8192;
+    const rangeMod = def?.rangeMod ?? 1;
+    const penPower = def?.penPower ?? 1;
+    const intervals = this.world.raycastIntervals(origin, dir, maxT);
+    const entities = [];
+    if (bots) {
+      for (const b of this.bots) {
+        if (!b.alive || b === skip || (team && b.team === team)) continue;
+        const h = b.hitRig().trace(origin, dir, maxT);
+        if (h) entities.push({ t: h.t, bot: b, group: h.group });
+      }
+    }
+    if (player && this.player.alive) {
+      const p = this.player;
+      const h = p.hitRig().trace(origin, dir, maxT);
+      if (h) entities.push({ t: h.t, player: true, group: h.group });
+    }
+    entities.sort((a, b) => a.t - b.t);
+    const pointAt = (t) => origin.clone().addScaledVector(dir, t);
+    let damage = baseDamage;
+    let cursor = 0, wi = 0, ei = 0, penLeft = PENETRATION.count;
+    const wallHits = [], impacts = [];
+    while (wi < intervals.length || ei < entities.length) {
+      const w = intervals[wi], e = entities[ei];
+      const tw = w ? w.tmin : Infinity, te = e ? e.t : Infinity;
+      if (te <= tw && te <= maxT) {
+        if (te > cursor) damage *= Math.pow(rangeMod, (te - cursor) / 500);
+        return {
+          t: te, bot: e.bot, player: e.player, group: e.group, point: pointAt(te),
+          damage, wallHits, impacts, penetrated: wallHits.length > 0,
+        };
+      }
+      if (!w) {
+        return { t: maxT, point: pointAt(maxT), damage: 0, wallHits, impacts, penetrated: wallHits.length > 0 };
+      }
+      if (tw > cursor) damage *= Math.pow(rangeMod, (tw - cursor) / 500);
+      const thickness = w.tmax - w.tmin;
+      const material = w.box.material || 'concrete';
+      const entryPoint = pointAt(w.tmin);
+      const entryWorld = { t: w.tmin, axis: w.axis, sign: w.sign, box: w.box };
+      const entry = { point: entryPoint, world: entryWorld, surface: material };
+      if (penLeft <= 0 || w.tmax > PENETRATION.maxDistance) {
+        impacts.push({ ...entry, stopped: true });
+        wallHits.push({ ...entry, thickness, stopped: true, lost: 0, damageAfter: 0 });
+        return { t: w.tmin, world: entryWorld, point: entryPoint, damage: 0, wallHits, impacts, penetrated: wallHits.length > 1, stopped: true };
+      }
+      const pen = penetrateSurface(damage, thickness, penPower, material);
+      if (pen.stopped) {
+        impacts.push({ ...entry, stopped: true });
+        wallHits.push({ ...entry, thickness, stopped: true, lost: pen.lost, damageAfter: 0 });
+        return { t: w.tmin, world: entryWorld, point: entryPoint, damage: 0, wallHits, impacts, penetrated: wallHits.length > 1, stopped: true };
+      }
+      damage = pen.damage;
+      penLeft--;
+      impacts.push({ ...entry, penetrated: true });
+      wallHits.push({ ...entry, thickness, stopped: false, lost: pen.lost, damageAfter: damage, pen });
+      const exitWorld = { t: w.tmax, axis: w.exitAxis, sign: w.exitSign, box: w.box };
+      impacts.push({ point: pointAt(w.tmax), world: exitWorld, surface: material, exit: true, penetrated: true });
+      cursor = w.tmax;
+      wi++;
+    }
+    return { t: maxT, point: pointAt(maxT), damage: 0, wallHits, impacts, penetrated: wallHits.length > 0 };
+  }
+
+  // wall bullet holes for a shot: one hole per wall entry / exit it reached
+  addShotDecals(hit, sprayIndex = -1) {
+    if (!hit || !hit.impacts) return;
+    for (const im of hit.impacts) {
+      const idx = (sprayIndex >= 0 && im.world?.box?.kind === 'spray') ? sprayIndex : -1;
+      this.addDecal(im.point, im.world, idx);
+    }
+  }
+
   // knife attack (CKnife::SwingOrStab): stab = Mouse2 (32 u reach), otherwise slash (48 u reach); backstab when the
   // victim faces away (dot > 0.475), first slash 40 / quick follow-up 25 / back 90, stab 65 / back 180.
   playerMelee(now, stab) {
@@ -1341,11 +1702,13 @@ class Game {
       const tx = bot.body.pos.x - b.pos.x, tz = bot.body.pos.z - b.pos.z, tl = Math.hypot(tx, tz) || 1;
       back = (tx * f.x + tz * f.z) / tl > m.backstabDot;
       const base = stab ? (back ? spec.backstab : spec.damage) : (back ? spec.backstab : first ? spec.damage : spec.followUp);
-      dmg = computeDamage(w.def, hit.group, hit.t, bot.armor > 0, bot.helmet, base);
-      addFlinch(bot, w.def, hit.group, hit.t, bot.armor > 0, bot.helmet, base);
-      bot.damage(dmg);
+      const distDmg = base * Math.pow(w.def.rangeMod, hit.t / 500);
+      const preArmor = bot.armor > 0, preHelmet = bot.helmet;
+      addFlinch(bot, w.def, hit.group, hit.t, preArmor, preHelmet, base, distDmg);
+      const hitRes = bot.takeHit(w.def, hit.group, distDmg);
+      dmg = hitRes.healthLost;
       if (!this.net) bot.body.tag(hit.group);
-      this.net?.shot(hit, dmg, meleeKind);
+      this.net?.shot(hit, dmg, meleeKind, hitRes.armorLost);
       this.hitmarker(hit.group === 'head');
       if (!this.headless) this.sound.knife(stab ? 'stab' : 'hit');
       if (!bot.alive) this.onBotKilled(bot, hit.group === 'head');
@@ -1371,6 +1734,47 @@ class Game {
       : (back ? (v ? 'light_backstab2_knife' : 'light_backstab_knife') : didHit ? (v ? 'light_hit2_knife' : 'light_hit1_knife') : (v ? 'light_miss2_knife' : 'light_miss1_knife')));
   }
 
+  // The bomb in first person while planting / defusing: an original block-built charge (olive case, keypad, a small
+  // screen that fills with the progress, two wires). Plant: held in front, then set down as the code is typed (a
+  // finger pressing keys). Defuse: on the ground ahead, a cutter working at the wires.
+  updateVmBomb(use, dt) {
+    if (!this.vmBomb) {
+      const g = this.vmBomb = new THREE.Group(), M = (c, e = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: e ? c : 0, emissiveIntensity: e });
+      const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+      box(10, 3.2, 6, M(0x4b5530), 0, 0, 0);                         // case
+      box(10.4, 0.6, 6.4, M(0x2c311f), 0, -1.4, 0);                  // base plate
+      box(4.2, 0.3, 2.6, M(0x15171a), -1.8, 1.7, -0.6);              // panel
+      this.vmBombBar = box(3.6, 0.32, 0.7, M(0x40ff70, 1.4), -1.8, 1.75, -1.2); // progress screen
+      this.vmBombLed = box(0.5, 0.4, 0.5, M(0xff3030, 1.5), 3.6, 1.8, -2);
+      for (let i = 0; i < 6; i++) box(0.7, 0.3, 0.6, M(0xb9b9b0), -3.1 + (i % 3) * 1.3, 1.75, 0.5 + Math.floor(i / 3) * 0.9); // keys
+      const wire = (c, x) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 6.6, 6), M(c)); o.rotation.x = Math.PI / 2; o.position.set(x, 1.7, 0.2); g.add(o); };
+      wire(0xd02020, 2.2); wire(0x2050d0, 3.0);
+      this.vmBombHand = box(1.1, 3, 1.1, M(0x6b5a48), -1.8, 3.5, 0.6); // fingertip / cutter
+      g.scale.setScalar(0.6); g.visible = false; this.vmScene.add(g);
+    }
+    const g = this.vmBomb;
+    g.visible = !!use || this.vmUse > 0.05;
+    if (!g.visible) return;
+    const k = use?.k ?? 1, t = this.now;
+    const up = this.vmUse; // 0..1 as it comes into view
+    if ((use?.kind ?? this.vmBombKind) === 'defuse') {
+      this.vmBombKind = 'defuse';
+      g.position.set(0, -4.8 - (1 - up) * 8, -16); g.rotation.set(0.95, 0, 0);
+      this.vmBombHand.position.set(2.6 + Math.sin(t * 9) * 0.6, 2.6 + Math.abs(Math.sin(t * 6)) * 0.6, 0.2);
+      this.vmBombHand.material.color.setHex(0x8a8f96);
+    } else {
+      this.vmBombKind = 'plant';
+      // held at chest height, set down over the plant
+      g.position.set(0, -3.2 - k * 1.8 - (1 - up) * 8, -14 - k * 1.5); g.rotation.set(0.6 + k * 0.35, 0, 0);
+      const key = Math.floor(t * 4) % 6;
+      this.vmBombHand.position.set(-3.1 + (key % 3) * 1.3, 2.2 + Math.max(0, Math.sin(t * 25)) * 0.9, 0.5 + Math.floor(key / 3) * 0.9);
+      this.vmBombHand.material.color.setHex(0x6b5a48);
+    }
+    this.vmBombBar.scale.x = Math.max(0.02, Math.min(1, k));
+    this.vmBombBar.position.x = -1.8 - 1.8 * (1 - this.vmBombBar.scale.x);
+    this.vmBombLed.material.emissiveIntensity = (t * 3) % 1 < 0.5 ? 2 : 0.2;
+  }
+
   // start a CS2 knife viewmodel clip (one-shot clips fall back to the idle loop when they finish)
   knifePlay(name) {
     if (!name) return;
@@ -1387,15 +1791,20 @@ class Game {
     const p = this.player, w = p.weapon, b = p.body;
     const accurate = w.isAccurate(b), speed = b.speed2d;
     const pre = { p: w.punch.p, y: w.punch.y }; // recoil before this bullet (aim test: aim point without spread)
-    const res = w.fire(now, b);
+    const view = { yaw: p.yaw, pitch: p.pitch };
+    const res = w.fire(now, b, view);
     this.sound.shot(null, w.def.id);
     this.kick = 1; this.flashT = 0.04;
     const origin = p.eyePos();
     const dir = dirFromAngles(p.yaw - res.dy, p.pitch + p.aimPunch + res.dp);
-    const hit = this.trace(origin, dir, { bots: true });
+    const hit = this.traceShot(origin, dir, { bots: true, def: w.def });
+    if (hit.impacts?.length) this.addShotDecals(hit, this.mode === 'spray' ? res.index : -1);
+    if (this.drill?.onShot(now, hit, { accurate, speed })) { // Exercises: the drill decides what this shot did
+      if (hit.bot) { this.hitmarker(hit.group === 'head'); this.sound.hit(hit.group === 'head', true, true); }
+      return;
+    }
     if (this.aimTest) { // aim test: targets don't take damage, the test decides what a hit does
       if (hit.bot) { this.hitmarker(hit.group === 'head'); this.sound.hit(hit.group === 'head', true, true); }
-      else if (hit.world) this.addDecal(hit.point, hit.world, -1);
       this.aimTest.onShot(now, pre, hit);
       return;
     }
@@ -1403,19 +1812,24 @@ class Game {
 
     if (hit.bot) {
       const bot = hit.bot;
-      const dmg = computeDamage(w.def, hit.group, hit.t, bot.armor > 0, bot.helmet);
-      addFlinch(bot, w.def, hit.group, hit.t, bot.armor > 0, bot.helmet);
-      bot.damage(dmg);
+      const preArmor = bot.armor > 0, preHelmet = bot.helmet;
+      addFlinch(bot, w.def, hit.group, hit.t, preArmor, preHelmet, w.def.damage, hit.damage);
+      const hitRes = bot.takeHit
+        ? bot.takeHit(w.def, hit.group, hit.damage)
+        : evaluateDamage(w.def, hit.group, hit.damage, bot.armor, bot.helmet);
+      if (!bot.takeHit) bot.damage?.(hitRes.healthLost);
+      const dmg = hitRes.healthLost;
       if (!this.net) bot.body.tag(hit.group);
-      this.net?.shot(hit, dmg);
+      this.net?.shot(hit, dmg, 0, hitRes.armorLost);
       this.hitmarker(hit.group === 'head');
-      this.sound.hit(hit.group === 'head', bot.armor > 0, bot.helmet);
+      this.sound.hit(hit.group === 'head', preArmor, preHelmet);
       if (!bot.alive) this.onBotKilled(bot, hit.group === 'head');
       if (this.mode === 'duel') { this.round.dmgGiven += Math.min(dmg, dmg + bot.health); this.round.hitsGiven++; }
+      this.demo.shot('you', p, res, hit, dmg);
     } else if (hit.world) {
-      this.addDecal(hit.point, hit.world, this.mode === 'spray' ? res.index : -1);
+      this.demo.shot('you', p, res, hit, 0);
       this.net?.shot(hit, 0);
-    } else this.net?.shot(hit, 0);
+    } else { this.demo.shot('you', p, res, hit, 0); this.net?.shot(hit, 0); }
 
     if (this.mode === 'duel') {
       const st = this.stats.duel, r = this.round;
@@ -1444,6 +1858,7 @@ class Game {
     this.sound.kill();
     this.killfeed(`You ⟶ ${this.mode === 'duel' ? 'Bot' : 'Dummy'}${head ? ' ⊕' : ''}`, true);
     if (this.mode === 'duel') this.round.killHead = head;
+    this.drill?.onKill(bot, head);
     if (this.mode === 'strafe') {
       this.stats.strafe.kills++;
       this.strafe.respawn.push({ bot, at: this.now + 0.7 });
@@ -1451,13 +1866,16 @@ class Game {
   }
 
   botFire(bot, now) {
-    const res = bot.weapon.fire(now, bot.body);
+    const def = bot.weapon.def;
+    const res = bot.weapon.fire(now, bot.body, { yaw: bot.yaw, pitch: bot.pitch });
     bot.lastShotAt = now; // heard by the other bot's threat map
     const origin = bot.eyePos();
     const dir = dirFromAngles(bot.yaw - res.dy, bot.pitch + bot.aimPunch + res.dp);
     const spec = this.mode === 'spec';
-    const hit = this.trace(origin, dir, { player: !spec, bots: spec, skip: bot, team: spec ? bot.team : null });
+    const hit = this.traceShot(origin, dir, { player: !spec, bots: spec, skip: bot, team: spec ? bot.team : null, def });
+    if (hit.impacts?.length) this.addShotDecals(hit, -1);
     this.shotNoise(bot, origin, dir, hit);
+    this.drill?.onBotShot(bot, hit);
     const pov = spec && this.specView === bot.specId;
     if (!this.headless) this.sound.shot(pov ? null : origin, bot.weapon.def.id);
     if (pov) { this.kick = 1; this.flashT = 0.04; }
@@ -1476,22 +1894,27 @@ class Game {
       this.botHitsBot(bot, hit, now);
     } else if (hit.player) {
       const p = this.player;
-      this.hurtPlayer(computeDamage(bot.weapon.def, hit.group, hit.t, p.armor > 0, p.helmet), hit.group,
-        bot.weapon.def, hit.t);
+      const hitRes = evaluateDamage(def, hit.group, hit.damage, p.armor, p.helmet);
+      this.demo.shot('bot', bot, res, hit, hitRes.healthLost);
+      this.hurtPlayer(hitRes.healthLost, hit.group, def, hit.t, hitRes.armorLost, hit.damage);
       if (!p.alive) this.killfeed(`Bot ⟶ You${hit.group === 'head' ? ' ⊕' : ''}`, false);
-    } else if (hit.world) {
-      this.addDecal(hit.point, hit.world, -1);
+    } else {
+      this.demo.shot('bot', bot, res, hit, 0);
     }
   }
 
-  // we got shot (by a bot, or by someone online); def / dist of the shooter's weapon give the CS2 aim punch
-  hurtPlayer(dmg, group, def = null, dist = 0) {
+  // we got shot (by a bot, or by someone online); def / dist of the shooter's weapon give the CS2 aim punch.
+  // armorLost is the exact durability loss computed by the CS2 armor formula (fallback to the old approximation
+  // for older online peers that only send dmg).
+  hurtPlayer(dmg, group, def = null, dist = 0, armorLost = null, distanceDamage = null) {
     const p = this.player;
+    const preArmor = p.armor > 0, preHelmet = p.helmet;
     // aim punch (flinch) when tagged: kevlar cuts body kick 20×, a helmet cancels headshot kick, arms/legs none
-    if (def) addFlinch(p, def, group, dist, p.armor > 0, p.helmet);
-    p.health -= dmg;
+    if (def) addFlinch(p, def, group, dist, preArmor, preHelmet, def.damage, distanceDamage);
+    p.health -= dmg; p.lastHurtAt = this.now;
     p.body.tag(group);
-    p.armor = Math.max(0, p.armor - Math.floor(dmg * 0.4));
+    const arLoss = armorLost != null ? armorLost : Math.floor(dmg * 0.4);
+    p.armor = Math.max(0, p.armor - arLoss);
     this.sound.hurt();
     $('damage-flash').classList.add('show');
     setTimeout(() => $('damage-flash').classList.remove('show'), 60);
@@ -1644,6 +2067,14 @@ class Game {
         this.vm.rotation.y += s.dir * e * 0.5; this.vm.rotation.z += s.dir * e * 0.35; this.vm.rotation.x -= e * 0.12;
       }
     }
+    // planting / defusing (Bomb site): the gun drops out of view and the bomb comes up in the hands
+    const use = p === this.player ? this.bombUse : null;
+    this.vmUse = (this.vmUse || 0) + ((use ? 1 : 0) - (this.vmUse || 0)) * Math.min(1, dt * 10);
+    if (this.vmUse > 0.001) {
+      this.vm.position.y -= this.vmUse * 22;
+      if (rig) rig.holder.position.y -= this.vmUse * 22;
+    }
+    this.updateVmBomb(use, dt);
     this.flashT -= dt;
     this.muzzle.visible = !rig && this.flashT > 0 && !isKnife;
     if (!isKnife) {
@@ -1710,8 +2141,26 @@ class Game {
     if (this.mode === 'duel') {
       const d = this.duel;
       score = `<span class="you">${d.score.you}</span> : <span class="them">${d.score.bot}</span>`;
-      const preset = this.settings.botPreset;
-      timer = `${this.round.setup.name} · ${preset[0].toUpperCase() + preset.slice(1)} bot`;
+      timer = `${this.round.setup.name} · ${this.duelLevelName()} bot${this.demo.cur ? ' · ● REC' : ''}`;
+    } else if (this.mode === 'bomb') {
+      const B = this.bomb, r = this.round, p = this.player;
+      score = `<span class="you">${B.score.you}</span> : <span class="them">${B.score.bot}</span>`;
+      if (r?.waiting) timer = `Analysing the map… ${Math.round((this.metaProgress || 0) * 100)}%`;
+      else if (r) {
+        const left = Math.max(0, (r.planted ? r.bombAt : r.endAt) - Math.max(this.now, r.liveAt));
+        const mmss = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+        timer = `${r.side === 'T' ? 'T' : 'CT'} · ${r.planted ? `💣 ${left.toFixed(1)} s` : `plant ${mmss}`} · ${this.duelLevelName()} bot${this.bots.length > 1 ? 's' : ''}${this.demo.cur ? ' · ● REC' : ''}`;
+        const bar = (v, max, label, col) => `<div style="margin-top:4px">${label} <span style="display:inline-block;width:120px;height:8px;background:#333;vertical-align:middle"><span style="display:block;height:8px;width:${Math.round(120 * Math.min(1, v / max))}px;background:${col}"></span></span> ${v.toFixed(1)} / ${max} s</div>`;
+        const inSite = r.site && inArea(r.site.area, p.body.pos.x, p.body.pos.z);
+        const nearBomb = r.planted && Math.hypot(p.body.pos.x - r.bombPos.x, p.body.pos.z - r.bombPos.z) < 70;
+        drill = `<h4>Bomb site ${r.siteKey}</h4>
+          <div><span class="k">You:</span> <b>${r.side === 'T' ? 'T, plant the bomb' : 'CT, defend the site'}</b> · <span class="k">bots alive:</span> ${this.bots.filter(b => b.alive).length}/${this.bots.length}</div>
+          ${!r.planted && r.plant > 0 ? bar(r.plant, BOMB.plant, r.side === 'T' ? 'Planting' : 'Bot planting', '#ffb26b') : ''}
+          ${r.planted ? `<div style="color:#ff6b6b"><b>Bomb planted</b></div>` : ''}
+          ${r.planted && r.defuse > 0 ? bar(r.defuse, BOMB.defuse, r.side === 'CT' ? 'Defusing' : 'Bot defusing', '#7fb2ff') : ''}
+          ${r.side === 'T' && !r.planted && inSite && p.alive ? '<div class="k">Hold <kbd>E</kbd> to plant (stand still, don\'t shoot)</div>' : ''}
+          ${r.side === 'CT' && nearBomb && p.alive ? '<div class="k">Hold <kbd>E</kbd> to defuse</div>' : ''}`;
+      }
     } else if (this.mode === 'online') {
       score = this.net ? this.net.scoreHtml() : 'Online';
       timer = this.net ? this.net.timerText() : this.netError || 'Press Play to join the room';
@@ -1776,6 +2225,8 @@ class Game {
         <div class="k">X x-ray: <b>${this.xray ? 'on' : 'off'}</b> · L aim lines: <b>${this.losLines ? 'on' : 'off'}</b> (solid = sees an enemy) · N nav grid: <b>${this.showNav ? 'on' : 'off'}</b></div>
         ${site ? `<div class="k">K threat map: <b>${tb ? `<span style="color:${col(tb)}">${tb.specName}</span>'s belief` : 'off'}</b> (where it thinks the enemy is; K for the next bot)</div>` : ''}
         <div class="k">H heat map: <b>${!this.meta ? `computing sight lines ${Math.round(this.metaProgress * 100)}%` : this.heatLayer < 0 ? 'off' : LAYERS[this.heatLayer].name}</b>${this.meta && this.heatLayer >= 0 ? ` <span class="k">(${LAYERS[this.heatLayer].help})</span>` : ''}</div>` : ''}`;
+    } else if (this.drill) {
+      ({ score, timer, drill } = this.drill.hud());
     } else if (this.mode === 'aimtest' && this.aimTest) {
       score = 'Aim test';
       timer = 'Measuring your aim';
@@ -1833,6 +2284,7 @@ class Game {
       ['Avg time to kill', fmtMs(avg(d.ttks))],
       ['Accuracy', pct(d.hits, d.shots)],
       ['Hits on head', pct(d.heads, d.hits)],
+      ...(this.demo.saved || this.demo.kept.length ? [['Demos', `${this.demo.saved} saved to research/demos/${this.demo.session}${this.demo.kept.length ? ` · ${this.demo.kept.length} not saved <a href="#" id="demo-dl">download</a>` : ''}`]] : []),
     ])}</table>
     <h3 style="margin-top:14px">Counter-strafe</h3><table>${rows([
       ['Accurate shots', `${pct(s.accurate, s.shots)} of ${s.shots}`],
@@ -1843,7 +2295,10 @@ class Game {
       ['Best group (10+ bullets)', this.bestGroup()],
     ])}</table></div>`;
   }
-  renderMenuStats() { $('menu-stats').innerHTML = this.statsHtml(); }
+  renderMenuStats() {
+    $('menu-stats').innerHTML = this.statsHtml();
+    $('demo-dl')?.addEventListener('click', (e) => { e.preventDefault(); this.demo.download(); });
+  }
 
   // ---------------------------------------------------------------- input
   bindInput() {
@@ -1866,7 +2321,7 @@ class Game {
     });
     document.addEventListener('mousemove', (e) => {
       if (this.paused || this.tuning) return;
-      const k = this.settings.sens * YAW_DEG_PER_COUNT;
+      const k = this.settings.sens * (this.sensMul || 1) * YAW_DEG_PER_COUNT; // sensMul: the sensitivity finder's trial (senscal.js)
       if (this.mode === 'spec') { // only the free camera looks around; POV follows the bot
         if (this.specView !== 'free') return;
         this.fc.yaw -= e.movementX * k;
@@ -1891,8 +2346,21 @@ class Game {
       if (e.button === 0) this.mouseDown = false;
       else if (e.button === 2) this.mouseRightDown = false;
     });
-    document.addEventListener('keydown', (e) => {
+    // Keyboard layout (settings.keyLayout). 'auto': keys by position (e.code), so the key under your left middle finger
+    // moves you forward whatever the keyboard (W on QWERTY, Z on AZERTY). 'wasd' / 'zqsd': by the letter it types
+    // (e.key); with ZQSD, Z/Q swap with W/A, so Z Q S D move you and A switches weapon (Q's job on QWERTY).
+    const keyCode = (e) => {
+      const L = this.settings.keyLayout || 'auto', k = e.key?.length === 1 ? e.key.toLowerCase() : '';
+      if (L === 'auto' || !/^[a-z]$/.test(k)) return e.code;
+      const c = 'Key' + k.toUpperCase();
+      if (L !== 'zqsd') return c;
+      return { KeyZ: 'KeyW', KeyW: 'KeyZ', KeyQ: 'KeyA', KeyA: 'KeyQ' }[c] || c;
+    };
+    const held = new Map(); // physical key -> what it meant when pressed (so its release matches)
+    document.addEventListener('keydown', (ev) => {
       if (this.paused) return;
+      const code = keyCode(ev); held.set(ev.code, code);
+      const e = { code, repeat: ev.repeat, preventDefault: () => ev.preventDefault() };
       if (this.tuning) { // panel open: only B (back) and Esc (menu); other keys work normally on the sliders
         if (e.code === 'KeyB') { e.preventDefault(); this.closeTuner(); }
         else if (e.code === 'Escape') this.closeTuner(true);
@@ -1948,9 +2416,10 @@ class Game {
         case 'Tab': $('stats-overlay').innerHTML = this.net ? this.net.tableHtml() : this.statsHtml(); $('stats-overlay').classList.remove('hidden'); break;
       }
     });
-    document.addEventListener('keyup', (e) => {
-      if (!this.paused) e.preventDefault(); // e.g. a lone Alt release would focus the browser menu
-      this.keys.delete(e.code);
+    document.addEventListener('keyup', (ev) => {
+      if (!this.paused) ev.preventDefault(); // e.g. a lone Alt release would focus the browser menu
+      const e = { code: held.get(ev.code) ?? keyCode(ev) }; held.delete(ev.code);
+      this.keys.delete(e.code); this.keys.delete(ev.code);
       if (e.code === 'Tab') $('stats-overlay').classList.add('hidden');
     });
     // mouse wheel jump (bind like many players do)

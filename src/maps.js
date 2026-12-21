@@ -2,6 +2,9 @@ import * as THREE from './three.js';
 import { quarry } from './quarry.js';
 import { basin } from './basin.js';
 import { mirage } from './mirage.js';
+import { pillars } from './pillars.js';
+import { depot } from './depot.js';
+import { materialForKind } from './ballistics.js';
 
 // Original grey-box training maps. Boxes: [minX,minY,minZ, maxX,maxY,maxZ, kind]
 // kind: floor | wall | cover | plat | mark (visual only)
@@ -76,6 +79,36 @@ const range = {
   setups: [],
 };
 
+// Drill arena (Exercises, drills.js): an open square. You start at the south end (0, -1000) facing north. The peek
+// wall ('peekWall', 600 x 48, 224 high) is moved in front of you for the jiggle / shoulder-peek drill and parked
+// against the north wall for the others. Yellow lines: the counter-strafe lane (x -220 / +220), closed by invisible
+// player clips ('laneW', 'laneE', 'laneS', 'laneN') during that drill only (parked in the far corner otherwise).
+const drills = {
+  id: 'drills',
+  name: 'Drill arena',
+  sun: [500, 1500, -400],
+  boxes: [
+    [-1300, -64, -1300, 1300, 0, 1300, F],
+    [-1332, 0, -1300, -1268, 320, 1300, W],
+    [1268, 0, -1300, 1332, 320, 1300, W],
+    [-1332, 0, -1332, 1332, 320, -1268, W],
+    [-1332, 0, 1268, 1332, 320, 1332, W],
+    [-1250, 0, 1226, -650, 224, 1274, W, 'peekWall'],
+    [-222, 0, -1120, -218, 0.6, -880, 'mark'],
+    [218, 0, -1120, 222, 0.6, -880, 'mark'],
+    // Dodge duel: two big walls 300 u in front of your start with an 8 m gap between them (x -160 / +160); the bot
+    // spawns behind one and peeks you through the gap. Built parked outside the arena; moved in by the drill.
+    [-1268, 0, -4016, -160, 224, -3984, W, 'gapWallL'],
+    [160, 0, -4016, 1268, 224, -3984, W, 'gapWallR'],
+    // the lane's invisible walls (Counter-strafe drill), parked; inner faces at x ±220, z -1120 / -880
+    [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneW'],
+    [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneE'],
+    [1000, 0, 1100, 1456, 200, 1108, 'clip', 'laneS'],
+    [1000, 0, 1100, 1456, 200, 1108, 'clip', 'laneN'],
+  ],
+  setups: [],
+};
+
 // Aim range: one shooter at the south end, targets spread in front of it (all inside its view cone, 8 to 40 m away,
 // some up on platforms, some strafing). Used by spectate "Aim calibration" (aimcal.js).
 const aimrange = {
@@ -146,8 +179,8 @@ const lane = {
   setups: [],
 };
 
-export const MAPS = { yard, quarry, basin, mirage, range, aimrange, lane };
-export const DUEL_MAPS = ['yard', 'quarry', 'basin', 'mirage'];
+export const MAPS = { yard, quarry, basin, mirage, pillars, depot, range, aimrange, lane, drills };
+export const DUEL_MAPS = ['yard', 'quarry', 'basin', 'mirage', 'pillars', 'depot'];
 
 const COLORS = {
   floor: 0x5d6672, wall: 0xb9ab8f, cover: 0x9a6b3f, plat: 0x7d8691, spray: 0xe8e8e4, mark: 0xffd34d,
@@ -196,10 +229,13 @@ export function buildMap(def, world, scene) {
   });
   group.userData.movable = {}; // tagged boxes that can be moved (moveBox)
   for (const [x0, y0, z0, x1, y1, z1, kind, tag] of def.boxes) {
-    const box = kind !== 'mark' ? world.add([x0, y0, z0], [x1, y1, z1], { kind }) : null;
+    // 'clip': an invisible wall that only stops movement (bullets and sight go through)
+    const box = kind === 'clip' ? world.add([x0, y0, z0], [x1, y1, z1], { kind, clip: true })
+      : kind !== 'mark' ? world.add([x0, y0, z0], [x1, y1, z1], { kind, material: materialForKind(kind) }) : null;
     const m = new THREE.Mesh(boxGeometry(x1 - x0, y1 - y0, z1 - z0), mat(kind));
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    m.castShadow = kind !== F && kind !== 'mark';
+    m.castShadow = kind !== F && kind !== 'mark' && kind !== 'clip';
+    if (kind === 'clip') m.visible = false;
     m.receiveShadow = true;
     group.add(m);
     if (tag) group.userData.movable[tag] = { box, mesh: m };

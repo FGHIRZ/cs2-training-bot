@@ -14,6 +14,13 @@ Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input
 ### CS2 parity (FOV, speeds, crouch)
 
 - **FOV / camera:** the game camera uses CS2's `fov 90` (Source convention: horizontal at 4:3, expanding horizontally on wider windows, vertical stays 73.74°) in every mode; its origin is the player's eye — the hull origin at the feet + 64 u standing / 46 u crouched (`m_vecViewOffset`, `MOVE.standEye` / `crouchEye`). The first-person viewmodel (weapons + arms) uses CS2's default `viewmodel_fov 60` (horizontal at 4:3 → 46.83° vertical), rendered in its own scene with the camera at the eye origin. Every first-person weapon (AK-47, M4A4, Desert Eagle, knife) is placed directly in CS2's viewmodel model space (x forward, y left, z up, scale 1) by CS2's own viewmodel skeleton and clips — no hand-framed offset — so its screen position matches CS2's; the old hand-framed arms / box weapons remain only as fallback. The small view bob and recoil kick added on top of the clips are procedural (not CS2's engine sway).
+- **Movement keys** (Settings → General): Auto reads keys by position, so ZQSD on a French AZERTY keyboard and WASD
+  on QWERTY both work with no change. WASD or ZQSD reads the letter instead; with ZQSD, A switches to the last weapon
+  (Q's job on QWERTY).
+- **4:3 stretched** (Settings → General): the view is made for a 4:3 screen (90° wide, same 73.74° vertical) and
+  drawn across the whole window, like CS2 at a 4:3 resolution stretched on a 16:9 monitor: models look wider and you
+  see less to the sides. Mouse sensitivity is unchanged in degrees per count, so the screen moves faster sideways, as
+  in CS2. No effect on a 4:3 window.
 - **Movement speed:** run = the weapon's `m_flMaxSpeed` from CS2's `scripts/weapons.vdata_c` (AK-47 215, M4A4 225, Desert Eagle 230 u/s). `Shift` walks at ×0.52 (AK 111.8, M4A4 117, Deagle 119.6); crouching caps at ×0.34 (AK 73.1, M4A4 76.5, Deagle 78.2), blended with the duck amount as in CS2 and ignoring the walk key while ducked (crouch-walking is never compounded). Player, duel/spectate bots and site-round behaviours all go through the same `Body.simulate` and the same stance caps; the walk limit also drives walking inaccuracy and bot pace (site clear/sweep speeds are derived from `maxSpeed × 0.52`). Ground acceleration uses `max(250, wishSpeed)` (CS2/CS:GO's acceleration scale) so low wish speeds such as crouch-walking can actually accelerate from standstill.
 - **Crouch:** one `Body` for everyone: hull 72 → 54, eye height 64 → 46, duck / stand-up time and the hidden crouch-stamina slowdown, the same air crouch (hull shrinks from the feet up for crouch-jumps), and jumping works while ducked (as in CS2: you jump crouched). Bots in site rounds use the same `duckTick`; player and bots share weapon accuracy/recoil crouch rules. The stamina numbers, tagging (`MOVE.tag`) and aim pitch on hitboxes remain approximations (not measured from CS2).
 - **Shooting (`src/weapon.js`, `RECOIL` / `WEAPONS` in `src/config.js`):** one `WeaponState` for the player and bots, following CS2's `C_CSWeaponBase` / `FX_CalculateSpread` pipeline:
@@ -22,12 +29,132 @@ Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input
   - **Spread:** two independent uniform disks — the inaccuracy radius and the weapon's intrinsic `m_flSpread` — sampled and summed as a vector on the view plane, then `atan` onto yaw/pitch.
   - **Recoil / spray:** the spray pattern kicks aim punch per bullet (degrees; the view follows 45% of it, like `view_recoil_tracking`, bullets follow all of it). The recoil index is continuous (`m_flRecoilIndex`): each shot adds 1, and when firing pauses for more than 1.1 × cycle time it decays as `exp(-2 ln10 dt) = 10^(-2 dt)` and snaps to 0 at the 0.1 cutoff. The spray pattern entry and recovery-transition index are the integer part of it (as in `int nRecoilIndex = m_flRecoilIndex`), so a new burst resumes where the decayed index sits and drops back to bullet 1 once it falls below 1 — e.g. a 5-bullet burst is fully reset after ~0.5 s, a 20-bullet spray after ~0.8 s, a full 30-bullet spray after ~0.9 s. The aim punch decays exponentially (8/s) with a linear term (18°/s) once the burst is over. The AK-47 and M4A4 patterns are the published per-bullet measurements (median bullet offset minus view angle over pro demos, SamGu-NRX/cs2-stats); CS2's own 64-shot table is generated in code from `m_nRecoilSeed`, which is kept in the data but not used to regenerate it. The Desert Eagle pattern is still an approximation.
   - **Aim punch when hit (flinch, `AIM_PUNCH` in `src/config.js`):** from CS2/CS:GO's `CCSPlayer::TraceAttack`. A chest or stomach hit kicks the victim's aim up by `0.1 × pre-armour damage` with no armor, and `0.005 ×` (20× less) while any kevlar is left, clamped at 4° (AK-47: 3.6° vs 0.18°). A headshot without a helmet adds `0.5 ×` headshot damage (clamp 12°); with a helmet it adds nothing. Arms, legs and neck add nothing. The kick is a separate offset that decays as `exp(-18 dt)` (`view_punch_decay`, gone in about 0.2 s); it moves the camera and the victim's next bullets and is applied to the player (bots / online shooters), bots hit by the player or other bots and the spectate POV.
-  - **Not modelled (off by default in CS2 matchmaking):** strafing and turning inaccuracy (`sv_strafing_inaccuracy_enabled` / `sv_turning_inaccuracy_enabled` default false).
+  - **Optional cheat-gated accuracy (off by default, matching CS2 matchmaking):** strafing and turning inaccuracy are implemented in `weapon.js` behind `RECOIL.strafeEnabled` / `RECOIL.turningEnabled` (`sv_strafing_inaccuracy_enabled = false`, bias `0.5`, scale `0.1`; `sv_turning_inaccuracy_enabled = false`, angle_min `4°`, decay `0.8` — the public GameTracking-CS2 convar defaults). They are disabled by default like live CS2 but can be enabled for private-server parity tests.
+  - **Wall penetration / armor:** `traceShot` in `main.js` walks air and solid intervals through `world.raycastIntervals`: air applies `rangeModifier^(distance/500)` and each solid wall thickness `T` loses `T²/(24·penMod) + penPowerLoss + dmgMod·D` (same-material wood/cardboard `penMod 3`, plastic `2`, concrete/metal `1`, glass `penMod 3 / dmgMod 0.05`); bullets stop when remaining damage drops below 1 HP, with penetration budget 4 and 3000 u max distance. Hitgroup/armor resolution (`evaluateDamage` / `applyDamageToTarget`) follows `ApplyArmorDamageCalculation`: head/neck require a helmet, chest/stomach/arms use kevlar, legs are never protected; armored health damage is `scaled × (m_flArmorRatio × 0.5)`, armor durability costs `max(1, (scaled − new) × 0.5)`, overflow when armor is exhausted spills into health, and final health/armor loss is truncated.
 - **Draw & reload animations / sounds (`src/viewmodel.js`, assets in `src/assets/weapons/<id>/vm.json` + `vm.bin`):** all first-person weapons use CS2's real viewmodel clips and skeleton, including the weapon's own skeleton from each clip's secondary animation (bolt, magazine/clip, slide, hammer...), so the AK-47, M4A4 and Desert Eagle show CS2's draw and reload animations with the magazine dropping / sliding / the bolt cycling.
   - **Draw:** pulling out a weapon plays its CS2 `draw` clip and locks firing for the vdata deploy time: AK-47 1.0 s, M4A4 1.133 s, Desert Eagle 1.0 s (knife 1.0 s); back to idle once drawn.
   - **Reload:** starting a reload (R, empty-mag auto reload, dry fire) plays the weapon's CS2 `reload` clip for the reload time — AK-47 2.467 s (clip 2.433 s, last frame held 34 ms), M4A4 3.067 s, Desert Eagle 2.2 s (empty magazine uses CS2's `reload_empty_deagle`: slide locked back variant) — and returns to idle when the magazine is full. Switching weapons or finishing a round mid-reload cancels it. The clip's viewmodel root/arms motion and the weapon skeleton's clip/bolt/slide motion are both decoded from CS2's clips.
   - **Sounds:** each draw/reload clip carries its CS2 SoundEvents at their clip times, extracted into `index.json → weaponEvents` and queued in game time: AK-47 `WeaponMove1` / `Draw` / `BoltPull_Q` (draw), `Clipout` 0.151 s, `Clipin` 0.438 s, `AddAmmo` 0.452 s, `BoltPull` 0.658 s (reload); M4A4 `Draw` / `BoltForward_Q` / `BoltBack_Q` (draw), `Clipout` 0.141 s, `Clipin` 0.38 s, `AddAmmo` 0.446 s, `ClipHit` 0.652 s (reload); Desert Eagle `Draw` (draw), `Clipout`, `Clipin`, `AddAmmo`, `Slideback`, `Slideforward` (reload; different order for the empty reload). Insignificant inspect clicks (volume 0.01) are left out.
 - **Knife (`WEAPONS.knife` / `melee` in `src/config.js`, `WeaponState` melee timers in `src/weapon.js`):** take it out with `V` (toggle back to the previous weapon) or `3`; `Q` still swaps to the last weapon. **Movement:** 250 u/s (vdata `m_flMaxSpeed`; AK-47 215), walk 130, crouch-walk 85 — the same stance caps and `Body.simulate` as the guns. **Attacks** (`CKnife::SwingOrStab`): Mouse1 slash, 48 u reach — 40 damage front, 25 on a quick follow-up swing, 90 from behind; Mouse2 stab, 32 u reach — 65 front, 180 from behind (instant kill). A hit is a backstab when `dot(victim forward, attacker→victim) > 0.475`. Next attack: slash 0.4 s miss / 0.5 s hit (the other button 0.5 s); stab 1.0 s miss / 1.1 s hit; a slash is a full-damage "first swing" again once 0.4 s have passed after the last slash's delay (0.8 / 0.9 s gap). Damage goes through the same `computeDamage` (headshot ×4, stomach ×1.25, legs ×0.75, kevlar ×0.85 from vdata `m_flArmorRatio` 1.7, no range falloff), so an armoured front slash does 34, a backstab 153, a helmet headshot slash 136. Draw/deploy time 1.0 s (vdata `m_flDeployDuration` = length of CS2's `draw_knife` viewmodel clip; attacks are blocked until it finishes). A knife hit also applies the victim's flinch; HUD shows `Knife —`. **First-person viewmodel (`src/viewmodel.js`):** CS2's real knife viewmodel — the agent's first-person arms re-skinned by bone name onto CS2's viewmodel skeleton (`animation/skeletons/characters/viewmodel`, 56 bones), the knife mesh on its `wpn` bone, animated by CS2's own `_default_knife` clips: `idle_knife` loop, `draw_knife` when pulled out, and `light_/heavy_` + `miss1/2` / `hit1/2` / `backstab` for slashes and stabs (alternating swing variants). The old hand-framed arms / box knife remain only as fallback if those assets are missing. The knife sounds are CS2's `Weapon_Knife.*` events, and online play syncs the weapon id (`knife`) and melee swings/hits (other clients hear the swing / hit / wall sound, no tracer).
+
+### Exercises (`src/drills.js`, Drill arena in `src/maps.js`)
+
+Play → **Exercises**: short scored drills in sets. Each rep ends ✓ or ✗ with the reason; the HUD shows the set's
+score, your streak, the best streak and best set (saved in the browser) and the last reps.
+- **Aim check** (`src/aimcheck.js`, about 3 min, movement locked, no shooting): a diagnosis, not a drill. Keep your
+  crosshair on a bot's head through 24 segments of 5 s: 8 kinds of movement (runs, short / long / random ADAD, walk
+  strafes, crouch spam, jump strafes, run-stop-run, all with the real movement physics) x 3 ranges (6 / 15 / 30 m),
+  placed up to 25° either side of centre. The report: time on the head by movement and range; by the direction the
+  head moves (how far behind, error, stalls = the crosshair stops while the head moves, the wrist blocking);
+  overshoot and turn-back time at direction changes; settle time when it stops; height error on crouches and jumps;
+  error by where your crosshair is (your hand on the pad: a cranky angle). Up to 8 findings in plain words, compared
+  with your previous check. Kept in the browser (last 10); the raw recording also goes to `research/demos/aimcheck/`
+  when served by `serve.py`.
+- **Sensitivity finder** (`src/senscal.js`, about 6 min): the Aim check's tracking task, but each trial secretly uses
+  your sensitivity times a multiplier. An unscored warm-up trial; round 1: 0.6x / 0.77x / 1x / 1.3x / 1.6x, each with
+  all six movements (walk strafes, run-stop-run, long ADAD, runs, crouch spam, jump strafes), shuffled; round 2: 3
+  values around the best plus 1x again. Score = the average of time within a head-width and smoothness (crosshair
+  speed matching the head's on steady strafes). How hard each movement is and the drift over the test (warming up)
+  are fitted and taken out; a smoothed curve over log sensitivity gives the peak; a change is only suggested if the
+  peak beats 1x in at least 90% of 400 resamples and the range where the peak falls (middle 80%) excludes 1x.
+- **Counter-strafe** (sets of 20): strafe A / D between the yellow lines (x ±220; invisible walls stop you there, bullets go through); once you're at full speed a target pops up (1 s to shoot it)
+  2–20° off your crosshair, 14–25 m away (sometimes crouched). Your first shot counts: it must be accurate (stopped)
+  and hit. Shows how long you took to become accurate and to shoot.
+- **Jiggle peek** (sets of 10): a bot (the Difficulty setting) holds the corner you come out of, 15–25 m away. Bait
+  its shot with a shoulder or jiggle peek (a shot that misses you while you aren't shooting counts as baited), then
+  kill it: within 0.6 s of a baited shot counts as a **punish**. Real bullets both ways.
+- **Spray transfer** (sets of 10): three targets 2–4 m apart (in a line, staggered or diagonal), 11–18 m away. ✓ =
+  all three dead in one spray (no letting go of Mouse1). Shows time and bullets.
+- **Dodge & tap** (12–50 shots a set, Shots per set setting, default 20): a bot 8–15 m away dodges your crosshair: it reads where you aim a moment late (Easy
+  340 ms … Pro 130 ms), breaks away when you're on its head (or jukes toward you), mixes in forward / back, crouches
+  and short stops. Easy moves at 55% speed and stops often; Pro runs and almost never stops. One bullet: headshot
+  = ✓; a miss or a body hit = ✗; and you have 3, 4 or 6 s (Time to kill setting).
+  It makes mistakes now and then (Easy 35% of its dodges … Pro 10%): it freezes for a moment next to your
+  crosshair, or reacts late and runs on through it. The results show how many you caught.
+- **Dodge duel** (same set length): two big walls 7.5 m in front of you with an 8 m gap; the bot waits behind
+  one (random side, random wait) and peeks you through the gap. The clock starts when it shows. Then it also shoots back: when it's accurate (it stops to shoot or crouches)
+  and not before 0.15–1 s (by level), it taps your chest again and again (real damage). Unlimited bullets, but one shot a second (a headshot wins; misses and body hits
+  just cost you that second).
+  A short tick plays the moment you become perfectly accurate: slow enough on the ground, and your spread and recoil
+  recovered from your last tap.
+- **Full drill** (src/fulldrill.js; Length: Short 5 min, Normal about 12 min, Long 15 min; Start at A–E): five
+  steps in a row, each ramping up.
+  **A** Counter-strafe tempo, free to move (40 → 85 BPM, peak held for the last quarter), silent: a ring
+  closes on your crosshair and meets the inner circle on each beat (green during the ±250 ms window). Stop and tap
+  once per beat (no target). STRAFE / ACCURATE lights, a speed bar and the verdict under the crosshair. Sounds only
+  judge: a loud rising chime for a good tap; a harsh buzz and a screen shake for a bad one (moving, early / late,
+  off the beat, two on one beat, no strafe to half speed since your last tap) or a beat with no tap.
+  **B** Survive a Medium bot tracking your head (bursts of 2–5 aimed at your neck, just below the head, so the recoil climbs into it; 0.35 s between bursts), with an alarm that beeps faster and higher as its crosshair closes in
+  (silent beyond 8 head-widths), inside the strafe lane (a sideways corridor: no circling it). A circle around the bot (60 units) shows where
+  to aim: a life's time only counts while your crosshair is inside it (green ring and timer = counting, red dashed
+  ring and "time paused" = not). You respawn when you die: longest life counts.
+  **C** Dodge & tap (you can't move, only aim), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
+  **D** Tempo kills: the ring's tempo (35 → 70 BPM) while an easy dodging bot dodges in front of you; your taps can
+  headshot it. Only taps on tempo and accurate count: a headshot is a kill (chime), a body or arm hit half a
+  kill (two mid notes), an on-tempo miss a soft knock; off-tempo hits don't count (misses don't end the rep, 8 s per bot).
+  **E** Dodge duel (walls, peek, one shot every 0.6 s, accurate tick) from Easy to Hard, bot aim included.
+  A time bar under the crosshair shows how long you have left for each bot in C and E.
+  Results per step in the menu, and a **feedback page** (`results.html`, linked from the menu): for any run, every
+  tap against the click (A, D) with what went wrong, each life (B), each bot with the success rate over time (C, D,
+  E); then your progress across runs (good taps, timing, longest / average life, kills, score, duels won), spaced by
+  date, with the change since your previous and first run, and a table of all runs. Each run (also one you quit
+  midway: the steps you finished) is kept in the browser (last 100) and on disk in `research/demos/full/rNNN.json`
+  (never overwritten); the page reads both (`GET /fullruns`, from this PC only), so clearing the browser loses nothing.
+- **Survive** (5–20 rounds a set): the reverse of Dodge & tap. A bot stands 11–19 m away and tracks your head with
+  the difficulty's aim, shooting whenever it's on you (real damage; a headshot kills). You can't shoot: dodge (strafe,
+  change direction, crouch, jump) for 4, 6 or 10 s. Every shot it fires is logged with what you were doing; the
+  results show its hit rate for each (strafing at speed, just changed direction, slow, crouching, in the air), how you
+  spent your time, and your recent sets. Saved to `research/demos/evade/rNNN.json`.
+- **Dodge results**: after a set the game returns to the menu with your results: headshots, time to headshot,
+  typical miss (head-widths), a shot map (where your crosshair was around its head, turned so it moves right: misses
+  on the left were behind it, on the right ahead of it), findings (behind / ahead / above / below, timeouts while you
+  were on its head, moving shots, weak bot states), headshots by what the bot was doing (stopped, just turned,
+  strafing, crouching), your recent sets, and a comparison by sensitivity. Each set is saved to
+  `research/demos/dodge/rNNN.json`.
+
+### Bomb site (you vs bots)
+
+Play → **Bomb site**: a round with a real goal against 1–3 bots, on a map with a site. Default **Depot**
+(`src/depot.js`, an original small one-site map on 32-unit cells):
+- **The site** (about 13 × 11 m): a big double box in the middle, a box by each T entrance, a low corner box, and
+  a raised platform in the back whose parapet is a head-glitch (only your head shows over it).
+- **Three T routes:** **Long** (a straight lane with a car; rifle range; a dead-end pocket past the doors for a
+  close CT off-angle), **Short** (a tunnel with a dog-leg, a small pit, a tight choke: the fastest and closest
+  fights), **Mid** (a courtyard with a ledge, then the connector up into the CT hall: a flank behind the site; a
+  side link joins the courtyard to the pit for a mid-to-short split). The connector looks straight down mid, so
+  crossing the bottom of mid is a duel.
+- **Two CT entries:** the CT hall and the back alley (for retakes).
+- **Timings** at rifle speed (nav grid): Ts reach short in 4.9 s, the long doors in 6.3 s, the bottom of mid in
+  2.2 s and the connector in 7 s. CTs reach a short hold in 3 s, the site in 3.6 s, the long box in 4.2 s, the
+  connector in 1.1 s and the mid courtyard in 3.1 s (so mid is contested).
+- **Pillars** (`src/pillars.js`, the user's own drawing) is still in the list.
+- **T:** plant within 60 s: hold <kbd>E</kbd> standing in the site for 3 s.
+- **CT:** stop the plant; once planted, hold <kbd>E</kbd> on the bomb for 5 s before it goes off (30 s).
+- Planting and defusing lock your movement and your gun (it drops out of view; the bomb comes up: a code typed
+  on the keypad, or a cutter on the wires). Getting shot starts them over.
+- **Sounds carry:** the start of a plant (a rustle and the keypad code) and of a defuse (a case snapping open)
+  play once per attempt, and the bots hear them: most bot CTs rush the site on a plant sound, most bot Ts rush
+  the bomb on a defuse sound. So letting go early is a **fake**. A second sound confirms the plant (armed chirp)
+  or the defuse. All bomb sounds are original synthesized ones (`src/audio.js`).
+- **The bomb beeps** from where it lies, once a second at the plant, faster and faster down to about 8 a second at
+  the end, and its light blinks with it. Then it goes off.
+- Your side: T, CT, or switching every round. With *Hard / Pro*, the level switches every two rounds so you
+  meet both on both sides.
+- The bots use the site-round behaviours (Ts clear or rush a lane and plant, CTs hold a spot, then hold the
+  bomb or retake it). Rounds are recorded as demos like duels (role `bomb-T` / `bomb-CT`).
+- Timings are `BOMB` at the top of `src/main.js`.
+
+### Duel demos
+
+Duel mode records every round (Play → *Record demos*, on by default): each tick of your position, view, keys,
+recoil and health, the bot's position, state and fight style, who can see how much of whom, and every shot.
+With `python serve.py` running, rounds are saved to `research/demos/<session>/r001.json` and onward (not
+committed). Elsewhere they stay in the page: *Download* in the duel stats. Difficulty *Hard / Pro* switches
+the bot level every round. Summarise them with:
+
+```
+node research/demo_report.mjs            # every session; add --rounds for one line per round
+```
 
 ## Play online with friends
 

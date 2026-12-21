@@ -1,5 +1,5 @@
 import * as THREE from '../three.js';
-import { MOVE, FIRE_RANGE, UNITS_PER_M } from '../config.js';
+import { MOVE, FIRE_RANGE, UNITS_PER_M, DT } from '../config.js';
 import { anglesTo, angleDiff, randn } from '../physics.js';
 
 // Where the bot wants to go this tick, by role:
@@ -172,6 +172,8 @@ function fightMove(bot, now) {
       return { ...counterStrafe(bot), crouch: true };
     case 'sideCrouch':
       if (c.phase === 'out') {
+        // already firing when the fight starts (it reacted standing still): finish that burst, then step out
+        if (midBurst && P.counterStrafe) { c.legEnd += DT; return counterStrafe(bot); }
         if (now >= c.legEnd) { c.phase = 'stop'; }
         else return go();
       }

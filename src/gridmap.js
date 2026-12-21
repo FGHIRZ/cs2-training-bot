@@ -1,12 +1,14 @@
 // Helpers for maps built on a cell grid (see basin.js): rock everywhere, then rooms and lanes carved out with a
 // height code per cell, merged into boxes. Same height codes as quarry.js.
-export const S = 64;
+export const CELL = 64;
+export const S = CELL;
 export const ROCK = 288;
 export const H = { '#': ROCK, '.': 0, a: 16, b: 32, c: 48, d: 64, e: 80, f: 96, g: 112, h: 128,
   x: 40, o: 64, O: 128, K: 152, k: 176 };
 const KIND = (ch) => ch === '#' ? 'wall' : 'oOxkK'.includes(ch) ? 'cover' : 'plat';
 
-export function createGrid(NX, NZ) {
+// S: cell size in units (64 by default; pillars.js uses 32 for a smaller map with the same layout)
+export function createGrid(NX, NZ, S = CELL) {
   const grid = Array.from({ length: NZ }, () => Array(NX).fill('#'));
   // fill cells [x0..x1] x [z0..z1] inclusive
   const fill = (x0, z0, x1, z1, ch) => { for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) grid[z][x] = ch; };

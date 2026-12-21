@@ -7,6 +7,8 @@ import { motorLag } from './aim.js';
 // tall). Half-angles, measured from where it is looking (its yaw AND pitch).
 const VIEW_H = 53.13, VIEW_V = 36.87;
 // debug (console): AIM_DEBUG.legacy = true aims with the old straight-line anticipation instead of the prediction
+const NECK_K = 0.3; // the neck point: 30% of the way from the head's centre down to the chest's
+
 export const AIM_DEBUG = { legacy: false };
 const PREDICT_DT = 1 / 64;
 const ACC_WINDOW = 0.1;      // s of seen velocity used to estimate acceleration
@@ -26,6 +28,13 @@ const COMPLEXITY_TAU = 0.15; // seconds; smooths the complexity score so it does
 // ankles
 const EDGE_CAPS = [15, 17, 13, 14, 7, 8, 11, 12];
 export const KEY_POINTS = ['feet', 'shins', 'pelvis', 'stomach', 'chest', 'head', 'shoulderL', 'shoulderR'];
+// Aim at what it can see: when the part it wants (head or chest) is behind cover, the visible body parts it falls
+// back to, nearest first. PART_RADIUS: a part's half-size (units), for the fire tolerance.
+const FALLBACK = {
+  head: ['head', 'chest', 'shoulderL', 'shoulderR', 'stomach', 'pelvis', 'shins', 'feet'],
+  chest: ['chest', 'stomach', 'shoulderL', 'shoulderR', 'head', 'pelvis', 'shins', 'feet'],
+};
+export const PART_RADIUS = { head: 4.3, chest: 9, stomach: 8, pelvis: 7, shoulderL: 4, shoulderR: 4, shins: 3.5, feet: 3 };
 
 export class Perception {
   constructor(bot) {
@@ -62,10 +71,11 @@ export class Perception {
   // one sample per tick while the target is alive (seen: whether the bot could see it then; only seen samples
   // feed the movement prediction)
   record(now, target, seen = true) {
+    const NECK = (h, c) => h.clone().lerp(c, NECK_K);
     const b = target.body, caps = target.hitRig().caps;
     const mid = (...ix) => { const v = new THREE.Vector3(); for (const i of ix) v.add(caps[i].a).add(caps[i].b); return v.multiplyScalar(0.5 / ix.length); };
     this.hist.push({
-      t: now, seen, head: mid(0), chest: mid(5),
+      t: now, seen, head: mid(0), chest: mid(5), neck: NECK(mid(0), mid(5)), // neck: just below the head (Full drill B aims there)
       // key body points (what a player reads from the model): KEY_POINTS order
       feet: mid(11, 12), shins: mid(9, 10), pelvis: mid(2), stomach: mid(3), shoulderL: mid(15), shoulderR: mid(17),
       pos: b.pos.clone(), vel: b.vel.clone(), onGround: b.onGround, crouched: b.crouched,
@@ -86,6 +96,19 @@ export class Perception {
       }
     }
     return H[H.length - 1][part].clone();
+  }
+
+  // The part to aim at: `want` (head or chest) if the bot saw it (line of sight, trackDelayMs ago), otherwise the
+  // nearest visible part (FALLBACK), keeping `cur` while it stays visible so the aim doesn't flicker between parts.
+  // A player aims at what shows: a head over a ledge, a shoulder past a corner, not at the wall in front of the chest.
+  visiblePart(want, cur, now, P) {
+    const eye = this.bot.eyePos(), w = this.bot.game.world, t = now - P.trackDelayMs / 1000;
+    const vis = part => { const p = this.sample(part, t); return p && w.los(eye, p); };
+    const order = FALLBACK[want] || FALLBACK.chest;
+    if (vis(want)) return want;
+    if (cur && cur !== want && order.includes(cur) && vis(cur)) return cur;
+    for (const part of order) if (part !== want && vis(part)) return part;
+    return want;
   }
 
   // the target's whole state (pos, vel, crouched, onGround) as the bot perceives it: trackDelayMs old

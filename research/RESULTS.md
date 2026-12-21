@@ -249,3 +249,19 @@ By approach (600 rounds, doctrine vs old):
 | wide peek (walls < 9 m) | 65 (n = 20) | slow clear | 36 |
 | bait, then the other side | 55 | fast clear | 21 |
 | fast clear | 56 | | |
+
+
+## 12. Your demos (77 duel rounds on Basin, Hard / Pro, 2026-12-17)
+
+`node research/demo_report.mjs` on research/demos/2026-12-17-22-27-27.
+
+- **Result:** 57% (Hard 62%, Pro 53%). Bot jiggle-peeks 72%, bot peeks 63%, bot holds (you peek) 14%.
+- **First damage decides:** hit first → 84% wins, hit first by the bot → 21%.
+- **Crosshair placement** when the bot first showed: median 1.7° from its head (87% under 3°). First shot 340 ms after contact, against about 560–600 ms for the bot (220 ms reaction + aiming + stopping). You fired first in 89%.
+- **The bot was moving when it appeared** in rounds you won when it peeked you (215 u/s at contact). In those you lost, it was standing and you walked into it (150 u/s).
+- **Your fight:** strafing (6.9 A/D changes/s, still 26%), shooting at a median 38 u/s after counter-strafing (87%), bursts of 1–3 (92%). Crouched 34% of the fight in wins, 15% in losses. Hit rate: 23% bullet 1, 16% bullets 2–3, 7% bullets 4–6.
+- **Peeking a holder** (2 wins in 14): the bot saw you first in every round. You ran out from next to the wall, crosshair 3.6° off (14–17° on Gate), never crouched; first shot 515 ms vs its 500 ms.
+- **Bot flaws found and fixed:**
+  - it aimed at a hidden chest or head: 2% hits when it saw 4 or fewer of your 19 hitboxes, 36% with 15 or more;
+  - 38 of 263 shots were fired on the move (8% hits): new taps/bursts while still recovering from the last one's recoil, and bursts carried into the first side step.
+  - After the fixes: aim at the visible part beats the old aim 173–127 (58%, 300 corridor duels, Hard), and 0 moving shots outside run-and-gun.

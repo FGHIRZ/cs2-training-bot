@@ -86,8 +86,9 @@ export class Online {
       if (d.to !== this.id || d.n !== this.n || this.phase !== 'live' || !g.player.alive || !GROUPS.has(d.g)) return;
       const dmg = Math.floor(Number(d.dmg));
       if (!(dmg >= 1 && dmg <= 400)) return;
+      const ar = Number.isFinite(Number(d.ar)) ? Math.max(0, Math.min(100, Math.floor(Number(d.ar)))) : null;
       const r = who?.remote;
-      g.hurtPlayer(dmg, d.g, r?.weapon?.def, r?.body ? r.body.pos.distanceTo(g.player.body.pos) : 0);
+      g.hurtPlayer(dmg, d.g, r?.weapon?.def, r?.body ? r.body.pos.distanceTo(g.player.body.pos) : 0, ar);
       if (!g.player.alive) {
         const msg = { k: 'dead', n: this.n, by: from, hs: d.g === 'head' };
         this.send(msg); this.onDead(this.id, msg);
@@ -247,11 +248,11 @@ export class Online {
   }
 
   // our bullet (or knife attack, melee = 1 slash / 2 stab): shown to the others, and the damage for whoever it hit
-  shot(hit, dmg, melee = 0) {
+  shot(hit, dmg, melee = 0, armorLost = 0) {
     const msg = { k: 'shot', p: [r1(hit.point.x), r1(hit.point.y), r1(hit.point.z)], wall: hit.world ? 1 : 0 };
     if (melee) { msg.melee = melee; msg.body = hit.bot ? 1 : 0; }
     this.send(msg);
-    if (hit.bot && this.phase === 'live') this.send({ k: 'hit', to: hit.bot.id, n: this.n, g: hit.group, dmg });
+    if (hit.bot && this.phase === 'live') this.send({ k: 'hit', to: hit.bot.id, n: this.n, g: hit.group, dmg, ar: armorLost });
   }
 
   remotes() { return [...this.members.values()].map(m => m.remote).filter(Boolean); }

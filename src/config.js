@@ -69,7 +69,7 @@ const PISTOL = [[0, 0], [2.3, 0.15], [4.2, -0.35], [5.8, 0.3], [7.0, -0.2], [7.9
 export const WEAPONS = {
   rifle: {
     id: 'rifle', name: 'AK-47', slot: 1, automatic: true,
-    damage: 36, armorPen: 0.775, rangeMod: 0.98, hsMult: 4,
+    damage: 36, armorPen: 0.775, rangeMod: 0.98, hsMult: 4, penPower: 2.0, maxRange: 8192,
     fireInterval: 0.1, mag: 30, reserve: 90, reloadTime: 2.467, maxSpeed: 215,
     deployTime: 1.0, // m_flDeployDuration (draw_ak viewmodel clip)
     spread: 0.6,
@@ -80,7 +80,7 @@ export const WEAPONS = {
   },
   rifle2: {
     id: 'rifle2', name: 'M4A4', slot: 1, automatic: true,
-    damage: 33, armorPen: 0.7, rangeMod: 0.97, hsMult: 4,
+    damage: 33, armorPen: 0.7, rangeMod: 0.97, hsMult: 4, penPower: 2.0, maxRange: 8192,
     fireInterval: 0.09, mag: 30, reserve: 120, reloadTime: 3.067, maxSpeed: 225,
     deployTime: 1.1333, // m_flDeployDuration (draw_m4a4 viewmodel clip)
     spread: 0.6,
@@ -91,7 +91,7 @@ export const WEAPONS = {
   },
   pistol: {
     id: 'pistol', name: 'Desert Eagle', slot: 2, automatic: false,
-    damage: 53, armorPen: 0.932, rangeMod: 0.85, hsMult: 3.9,
+    damage: 53, armorPen: 0.932, rangeMod: 0.85, hsMult: 3.9, penPower: 2.0, maxRange: 4096,
     fireInterval: 0.225, mag: 7, reserve: 21, reloadTime: 2.2, maxSpeed: 230,
     deployTime: 1.0, // m_flDeployDuration (draw_deagle viewmodel clip)
     spread: 2,
@@ -105,7 +105,7 @@ export const WEAPONS = {
   // (the vdata's 0.99 modifier isn't used by CKnife).
   knife: {
     id: 'knife', name: 'Knife', slot: 3, melee: true, automatic: false,
-    damage: 50, armorPen: 0.85, rangeMod: 1, hsMult: 4,
+    damage: 50, armorPen: 0.85, rangeMod: 1, hsMult: 4, penPower: 1.0, maxRange: 0,
     fireInterval: 0.4, mag: 0, reserve: 0, reloadTime: 0, maxSpeed: 250, spread: 0,
     deployTime: 1.0, // m_flDeployDuration / draw_knife viewmodel clip length (attack blocked until drawn)
     inacc: { stand: 0, crouch: 0, move: 0, fire: 0, jump: 0, jumpInitial: 0, jumpApex: 0, land: 0, ladder: 0, reload: 0 },
@@ -140,6 +140,31 @@ export const RECOIL = {
   airApexSpeed: 200,     // airborne vertical speed band: |vz| <= 200 → jumpApex
   airTerminalSpeed: 800, // ...blending linearly to jumpInitial at |vz| >= 800
   maxInaccuracy: 1.0,    // composite inaccuracy is clamped to 1 rad
+
+  // Optional cheat/debug-gated CS2 accuracy cvars. Public CS2 convar dumps (GameTracking-CS2) list both
+  // enabled flags as false and these exact defaults, so they are OFF in matchmaking by default. The code paths
+  // are implemented below so private-server / experimental parity can enable them.
+  strafeEnabled: false,     // sv_strafing_inaccuracy_enabled
+  strafeBias: 0.5,          // sv_strafing_inaccuracy_bias
+  strafeScale: 0.1,         // sv_strafing_inaccuracy_scale
+  strafeRefSpeed: 250,      // fixed reference speed in the formula (not a cvar)
+  turningEnabled: false,    // sv_turning_inaccuracy_enabled
+  turningAngleMin: 4.0,     // sv_turning_inaccuracy_angle_min (degrees per tick)
+  turningDecay: 0.8,        // sv_turning_inaccuracy_decay (per tick)
+};
+
+// Server-authoritative bullet penetration (server.dll EvaluateSurfacePenetration, bullet_penetration.cpp).
+export const PENETRATION = {
+  maxDistance: 3000,   // bullets stop past this total travel distance once penetrating
+  count: 4,            // initial remaining penetrating-object budget
+  surfaces: {
+    concrete:  { penMod: 1.0, dmgMod: 0.22, decal: 'concrete' },
+    metal:     { penMod: 1.0, dmgMod: 0.20, decal: 'metal' },
+    wood:      { penMod: 3.0, dmgMod: 0.16, decal: 'wood' },
+    cardboard: { penMod: 3.0, dmgMod: 0.10, decal: 'wood' },
+    plastic:   { penMod: 2.0, dmgMod: 0.16, decal: 'plastic' },
+    glass:     { penMod: 3.0, dmgMod: 0.05, decal: 'glass' },
+  },
 };
 
 // Incoming aim punch ("flinch") from CCSPlayer::TraceAttack (CS:GO / CS2) and view_punch_decay: a transient pitch
@@ -230,7 +255,17 @@ export const DEFAULT_SETTINGS = {
   map: 'yard',
   setup: 'random',
   botRole: 'mix',
-  botPreset: 'medium',
+  botPreset: 'medium', // or 'hardpro': Hard and Pro, switching every round
+  bombMap: 'depot', // Bomb site mode (you vs bots): a map with a site
+  bombSide: 'switch', // 'T' | 'CT' | 'switch' (every round)
+  bombEnemies: 1, // 1-3 bots
+  drillTime: 4, // Exercises, dodge drills: seconds to land the headshot
+  drillReps: 20, // Exercises, dodge drills: shots in a set (then the results)
+  surviveTime: 6, // Exercises, Survive: seconds to stay alive
+  evadeReps: 10, // Exercises, Survive: rounds in a set (then the results)
+  fullLen: 'normal', // Exercises, Full drill: short (1 min a step) / normal (about 12 min) / long (3 min a step)
+  fullStart: 'A', // Exercises, Full drill: the step to start at
+  recordDemos: true, // duel: save every round as a demo (demo.js, research/demos/)
   specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'lane' (corridor duel), 'aim' (aim calibration)
   specRange: 'random', // corridor duel: 'close' | 'mid' | 'long' | 'random' (FIRE_RANGE bands)
   specSite: 'random', // site rounds: 'A' | 'B' | 'random'
@@ -241,6 +276,8 @@ export const DEFAULT_SETTINGS = {
   specCustomA: { ...BOT_PRESETS.hard },
   specCustomB: { ...BOT_PRESETS.hard },
   bot: { ...BOT_PRESETS.medium },
+  keyLayout: 'auto', // movement keys: 'auto' (by position: works on any keyboard), 'wasd' or 'zqsd' (by letter)
+  stretch: false, // 4:3 stretched: a 4:3 view (90° wide) drawn across the whole window, as on a stretched monitor
   showSpeed: true,
   showTracers: true,
   showPattern: true,

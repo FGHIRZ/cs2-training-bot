@@ -25,11 +25,13 @@ Stats are read from CS2's game data (AK-47, M4A4, Desert Eagle, knife).
   - **movement:** none below 34% of max speed, full at 95%, linear in between; flatter curve when crouched;
   - **air:** depends on vertical speed.
 - **Spread:** two random disks (inaccuracy and the weapon's own spread) added together.
+- **Optional cheat-gated inaccuracy (off by default in CS2 matchmaking):** strafing acceleration direction term (`sv_strafing_inaccuracy_enabled false`, bias 0.5, scale 0.1) and per-tick turning inaccuracy (`sv_turning_inaccuracy_enabled false`, angle_min 4°, decay 0.8) are implemented in `weapon.js` behind `RECOIL.strafeEnabled` / `RECOIL.turningEnabled`. With defaults off they do nothing; enabling them activates the exact CS2 code paths.
+- **Wall penetration (`src/ballistics.js`, `Game.traceShot`):** bullets travel through air and solid intervals; air applies distance falloff, solids lose `T²/(24·penMod) + penPowerLoss + dmgMod·D` (wood/cardboard penMod 3, plastic 2, concrete/metal 1, glass/dmgMod 0.05), stop below 1 HP, 4-wall budget, 3000 u max penetration travel. Each map box has a material (`cover` wood, walls/floors/platforms/spray concrete).
 - **Recoil:** a per-bullet spray pattern (published AK-47 and M4A4 measurements; the Deagle's is an approximation) kicks the aim. The view follows 45% of it, bullets follow all of it.
   - **Recoil index:** +1 per shot. After a pause longer than 1.1 × the fire interval it decays ×10^(−2·dt) and snaps to 0 below 0.1. So a 5-bullet burst has fully reset after about 0.5 s, a full spray after about 0.9 s.
   - **Aim punch** decays at 8/s exponentially plus 18°/s linearly.
 - **Tap reset** (`tapReset`): the time until a weapon is back to first-shot accuracy after one shot. AK-47 0.37 s, M4A4 0.34 s, Desert Eagle 0.81 s. Bots time their taps on it.
-- **Damage:** base × rangeMod^(distance / 500). Head ×4 (Deagle ×3.9), stomach ×1.25, legs ×0.75. Kevlar (body except legs) and helmet (head) multiply by the armour penetration (AK 0.775, M4 0.7).
+- **Damage:** base × rangeMod^(distance / 500), then wall penetration losses. Head ×4 (Deagle ×3.9), stomach ×1.25, legs ×0.75, chest/arms/neck ×1. Kevlar covers chest/stomach/arms; head and neck require a helmet; legs are never protected. Armored hits multiply damage by the armour penetration (AK 0.775, M4 0.7), cost `max(1, (scaled − new) × 0.5)` armour durability, overflow into health when armour runs out, and truncate final health/armour loss to integers (same as `ApplyArmorDamageCalculation`).
   - The AK kills with one headshot through a helmet; the M4A4 doesn't.
   - In site rounds each T has a helmet only 30% of the time, to balance the sides.
 - **Flinch (aim punch when hit):** chest or stomach hit, no kevlar: 0.1° per point of damage (max 4°). With kevlar: 20× less. Headshot without a helmet: 0.5° per point (max 12°); with a helmet: none. It fades in about 0.2 s.

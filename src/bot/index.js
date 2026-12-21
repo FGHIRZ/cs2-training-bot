@@ -1,9 +1,9 @@
 import * as THREE from '../three.js';
 import { Body, anglesTo, angleDiff, randn } from '../physics.js';
-import { WeaponState, tapReset } from '../weapon.js';
+import { WeaponState, tapReset, applyDamageToTarget } from '../weapon.js';
 import { WEAPONS, MOVE, AIM_PUNCH, FIRE_RANGE, UNITS_PER_M } from '../config.js';
 import { HitboxRig } from '../hitboxes.js';
-import { Perception } from './perception.js';
+import { Perception, PART_RADIUS } from './perception.js';
 import { rollIntent, chooseAimPart } from './targeting.js';
 import { AimSpring } from './aim.js';
 import { SprayModel } from './spray.js';
@@ -46,7 +46,7 @@ export class Bot {
     this.perception = new Perception(this);
     this.aim = new AimSpring();
     this.spray = new SprayModel();
-    this.aimPart = 'chest'; this.intent = 'chest';
+    this.aimPart = 'chest'; this.intent = 'chest'; this.aimAt = 'chest'; // aimAt: the part it actually aims at (visible)
   }
 
   // ---- what main.js uses from the view
@@ -85,7 +85,7 @@ export class Bot {
     this.perception.reset();
     this.aim.reset();
     this.spray.build(this.weapon.def.pattern, this.p);
-    this.aimPart = 'chest'; this.intent = 'chest';
+    this.aimPart = 'chest'; this.intent = 'chest'; this.aimAt = 'chest'; // aimAt: the part it actually aims at (visible)
     // crosshair placement: keep aiming at where the enemy is expected (a point, so the aim follows it while walking),
     // off by a fixed pre-aim error for the round
     // watch: the spots where an enemy could show up (map knowledge, not where it is): it holds one and now and then
@@ -194,12 +194,16 @@ export class Bot {
       const b = this.behavior.tick(this, now, dt);
       m = b.move;
       if (b.aim && !sees && now >= this.focusUntil) this.preaimPoint.copy(b.aim);
-    } else m = moveIntent(this, now, sees);
-    this.body.duckTick(!!m.crouch || !!this.lab?.crouch, dt); // lab.crouch: research/ experiments, stays crouched
+    } else m = this.drillMove ? this.drillMove(this, now, sees) : moveIntent(this, now, sees); // drillMove: Exercises (drills.js)
+    this.body.duckTick(!!m.crouch || !!this.lab?.crouch || !!this.usingBomb, dt); // usingBomb: kneels to plant / defuse (main.js) // lab.crouch: research/ experiments, stays crouched
     // the walk key (linear moving-inaccuracy curve) for every bot, like the player: explicit when the move says so,
     // otherwise any move at or below the CS2 walk speed (0.52 × weapon max speed)
     this.body.walking = m.walk !== undefined ? !!m.walk : (m.speed > 0 && m.speed <= this.weapon.def.maxSpeed * MOVE.walkScale + 0.01);
-    this.body.simulate(m.wx, m.wz, m.speed, !!m.jump, dt);
+    // stance speed cap, as for the player (main.js): crouching blends down to MOVE.crouchScale (0.34) of the speed
+    // with the duck amount; the walk cap above only applies standing
+    let speed = m.speed;
+    if (this.body.duck > 0.001 || this.body.duckWant) speed *= 1 + (MOVE.crouchScale - 1) * this.body.duck;
+    this.body.simulate(m.wx, m.wz, speed, !!m.jump, dt);
     if (this.body.justLanded) this.weapon.onLand();
     this.rig.anim.step(dt, this.body.vel, this.yaw, this.body.duck, this.body.onGround, this.pitch);
 
@@ -210,7 +214,11 @@ export class Bot {
     const recoil = this.spray.estimate(this.weapon.recoilIdx, P, dt);
     let ty, tp, tol = 0, dist = 0;
     let pt = null;
-    if (reacted) { this.aimPart = chooseAimPart(this.aimPart, this.intent, per.complexity, P); pt = per.perceived(this.aimPart, now, P); }
+    if (reacted) {
+      this.aimPart = this.lab?.forcePart || chooseAimPart(this.aimPart, this.intent, per.complexity, P);
+      this.aimAt = this.lab?.anyPart ? this.aimPart : per.visiblePart(this.aimPart, this.aimAt, now, P); // what shows of it
+      pt = per.perceived(this.aimAt, now, P);
+    }
     // where the bot WANTS to aim: the enemy's head / chest as it perceives it (delayed), or its pre-aim spot. The motor
     // (aim.js) gets the crosshair there, with its own error; bullet = view + recoil, so it pulls against the recoil
     // it expects (yaw: recoil is "to the right", view yaw grows to the left)
@@ -218,13 +226,14 @@ export class Bot {
       const a = anglesTo(eye, pt);
       ty = a.yaw; tp = a.pitch;
       dist = pt.distanceTo(eye);
-      tol = Math.atan((this.aimPart === 'head' ? 4.3 : 9) * 1.6 / dist) * 180 / Math.PI + 0.25;
+      tol = Math.atan((PART_RADIUS[this.aimAt] ?? 9) * 1.6 / dist) * 180 / Math.PI + 0.25;
     } else {
       const a = anglesTo(eye, this.preaimPoint);
       ty = a.yaw + this.preaimOff.y;
       tp = a.pitch + this.preaimOff.p;
     }
     this.aim.step(this, ty, tp, dt, P, !!pt, recoil.y, -recoil.p);
+    this.weapon.updateTurning({ yaw: this.yaw, pitch: this.pitch });
     // for the aim overlay: where it wants to aim (angles, and the point if it's aiming at an enemy), and where its
     // hand is actually heading (wanted + the motor error it hasn't noticed yet)
     const dbg = this.aimDbg ||= { want: new THREE.Vector3() };
@@ -239,9 +248,11 @@ export class Bot {
       const spraying = this.burstLeft > 0 && this.weapon.recoilIdx > 0.5;
       const win = spraying ? tol * 3 + 1.5 : tol;
       const onTarget = Math.abs(angleDiff(ty, this.yaw)) < win && Math.abs(tp - this.pitch) < win;
-      // run-and-gun styles (fightMove: sweep, crouch-walk around) shoot while moving, inaccurate or not
-      const steady = !P.counterStrafe || this.combat?.runGun || this.weapon.isAccurate(this.body) || this.weapon.recoilIdx > 0.5;
-      if ((this.trigger = steady && !this.combat?.noFire && now >= this.burstPauseUntil) && onTarget && this.weapon.canFire(now)) {
+      // run-and-gun styles (fightMove: sweep, crouch-walk around) shoot while moving, inaccurate or not. A burst
+      // already under way may finish; a NEW tap or burst waits until it is accurate again (still recovering from the
+      // last one's recoil is not a reason to fire on the move)
+      const steady = !P.counterStrafe || this.combat?.runGun || this.weapon.isAccurate(this.body) || (this.burstLeft > 0 && this.weapon.recoilIdx > 0.5);
+      if ((this.trigger = steady && !this.combat?.noFire && now >= this.burstPauseUntil && now >= (this.holdFireUntil ?? 0)) && onTarget && this.weapon.canFire(now)) {
         // a burst or spray it let go of (off target for a moment) is over: decide again for the range it's at now,
         // so leftover shots from a close-range spray are never fired at a far target
         if (this.burstLeft > 0 && now - this.weapon.lastShot > this.weapon.def.fireInterval * 1.5) this.burstLeft = 0;
@@ -267,13 +278,13 @@ export class Bot {
   // crosshair there for a few seconds (no sweeping, and site-round behaviours don't move it).
   notice(kind, pos, now) {
     if (!this.alive || this.passive || this.seenAt !== null || this.game.frozen) return;
-    const pri = { step: 1, gun: 2, shot: 3 }[kind];
+    const pri = { step: 1, gun: 2, bomb: 2, shot: 3 }[kind];
     if (this.alert && !this.alert.done && this.alert.pri >= pri) return; // already turning to something as loud
     if (this.alert && now - this.alert.t < 0.8 && this.alert.pri > pri) return;
     const P = this.p, eye = this.eyePos(), sk = (P.preaimErrorDeg ?? 3) / 3;
     const v = pos.clone().sub(eye), h = Math.hypot(v.x, v.z);
     if (h < 1) return;
-    const err = { step: 12, gun: 7, shot: 4 }[kind] * sk, derr = { step: 0.3, gun: 0.25, shot: 0.15 }[kind];
+    const err = { step: 12, gun: 7, bomb: 6, shot: 4 }[kind] * sk, derr = { step: 0.3, gun: 0.25, bomb: 0.2, shot: 0.15 }[kind];
     const yawErr = randn() * err * Math.PI / 180;
     const k = Math.max(0.4, 1 + randn() * derr * sk);
     const c = Math.cos(yawErr), s = Math.sin(yawErr);
@@ -287,7 +298,7 @@ export class Bot {
       al.done = true;
       this.preaimPoint = al.point; this.preaimOff = { y: 0, p: 0 };
       this.focusUntil = now + (al.kind === 'step' ? 2 : 3.5);
-      this.attn = { step: 'heard footsteps', gun: 'heard a shot', shot: 'shot at' }[al.kind];
+      this.attn = { step: 'heard footsteps', gun: 'heard a shot', bomb: 'heard the bomb', shot: 'shot at' }[al.kind];
     }
     // done looking at the noise: back to its angle (bots with watch spots sweep back instead, below)
     if (al?.done && !al.over && now >= this.focusUntil) {
@@ -337,7 +348,7 @@ export class Bot {
   // with ~250 ms between them (research/RESULTS.md §2-3).
   startBurst(m) {
     const P = this.p, f = this.lab?.fire; // research/ experiments: forced { len, pause }
-    if (f) { this.fireMode = f.len === 1 ? 'tap' : f.len >= 30 ? 'spray' : 'burst'; this.burstLeft = f.len; return; }
+    if (f) { const n = Array.isArray(f.len) ? f.len[0] + Math.floor(Math.random() * (f.len[1] - f.len[0] + 1)) : f.len; this.fireMode = n === 1 ? 'tap' : n >= 30 ? 'spray' : 'burst'; this.burstLeft = n; return; } // len: n or [min, max]
     this.fireMode = m >= FIRE_RANGE.tap ? 'tap' : m >= FIRE_RANGE.spray ? 'burst' : 'spray';
     const doc = this.combat?.doc;
     this.burstLeft = this.fireMode === 'tap' ? 1
@@ -360,11 +371,13 @@ export class Bot {
   // capsules at the current simulation state, for hit tests
   hitRig() { return this.rig.update(this.body.pos, this.yaw); }
 
-  damage(dmg) {
-    this.health -= dmg;
+  // apply a bullet/knife hit with CS2 hitgroup + armor durability/overflow rules; distanceDamage is the
+  // post-falloff, post-penetration weapon damage before hitgroup/armor scaling.
+  takeHit(def, group, distanceDamage) {
+    const res = applyDamageToTarget(this, def, group, distanceDamage);
     this.lastHurtAt = this.game.now;
-    this.armor = Math.max(0, this.armor - Math.floor(dmg * 0.4));
     this.view.flash = 0.12;
     if (this.health <= 0) { this.alive = false; this.mesh.visible = false; }
+    return res;
   }
 }
