@@ -61,10 +61,10 @@ export class StopRing {
   buildShell() {
     this.clearShell();
     const w = this.half, h = Math.asin(w / RING.cyl), zo = RING.cyl * Math.cos(h), zi = RING.sphere * 0.9, add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); this.shell.add(m); return m; };
-    add(new THREE.CylinderGeometry(RING.cyl, RING.cyl, RING.h, 96, 1, true, h, 2 * Math.PI - 2 * h), new THREE.MeshStandardMaterial({ color: 0x3a4452, roughness: 0.8, side: THREE.DoubleSide })).position.y = RING.h / 2;
+    add(new THREE.CylinderGeometry(RING.cyl, RING.cyl, RING.h, 96, 1, true, h, 2 * Math.PI - 2 * h), new THREE.MeshStandardMaterial({ color: 0x8f9ad2, roughness: 0.7, side: THREE.DoubleSide })).position.y = RING.h / 2;
     for (const s of [-1, 1]) add(new THREE.BoxGeometry(1.6, RING.h, 1.6), new THREE.MeshBasicMaterial({ color: 0xffd23d })).position.set(s * (w + 0.8), RING.h / 2, zo);
-    for (const s of [-1, 1]) add(new THREE.BoxGeometry(1, RING.h, zo - zi), new THREE.MeshStandardMaterial({ color: 0x3a4452, roughness: 0.8 })).position.set(s * (w + 0.5), RING.h / 2, (zo + zi) / 2);
-    const cap = add(new THREE.CylinderGeometry(RING.cyl, RING.cyl, 2, 96), new THREE.MeshStandardMaterial({ color: 0x3a4452, roughness: 0.8 })); cap.position.y = RING.h + 1;
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(1, RING.h, zo - zi), new THREE.MeshStandardMaterial({ color: 0x4d568c, roughness: 0.8 })).position.set(s * (w + 0.5), RING.h / 2, (zo + zi) / 2);
+    const cap = add(new THREE.CylinderGeometry(RING.cyl, RING.cyl, 2, 96), new THREE.MeshStandardMaterial({ color: 0x8f9ad2, roughness: 0.8 })); cap.position.y = RING.h + 1;
   }
   clearShell() { for (const m of [...this.shell.children]) { this.shell.remove(m); m.geometry.dispose(); m.material.dispose(); } }
 

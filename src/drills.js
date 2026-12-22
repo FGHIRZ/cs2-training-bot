@@ -22,6 +22,7 @@ import { Bot } from './bot/index.js';
 import { BOT_PRESETS } from './config.js';
 import { anglesTo, angleDiff } from './physics.js';
 import { counterStrafe } from './bot/movement.js';
+import { BRIEFS } from './brief.js';
 import { moveBox } from './maps.js';
 
 export const DRILL_INFO = {
@@ -61,6 +62,7 @@ function saveBest(all) { try { localStorage.setItem('drillBest', JSON.stringify(
 
 // the Drill arena's movable walls: the counter-strafe lane's invisible walls, and the duel's two walls with a gap
 export function setWalls(g, { lane = false, gap = false } = {}) {
+  for (const k of ['laneMarkW', 'laneMarkE']) { const m = g.mapGroup?.userData.movable[k]; if (m) m.mesh.visible = lane; }
   moveBox(g.mapGroup, 'gapWallL', ...(gap ? [-714, -700] : [-714, -4000]));
   moveBox(g.mapGroup, 'gapWallR', ...(gap ? [714, -700] : [714, -4000]));
   if (!gap) { moveBox(g.mapGroup, 'duelBoxL', 0, -4200); moveBox(g.mapGroup, 'duelBoxR', 0, -4300); } // placed by duelSpot
@@ -103,7 +105,7 @@ export class Drill {
     const p = g.player;
     if (kind === 'peek') p.spawn(...COVER, 150); else p.spawn(...START, 180);
     this.phase = 'gap'; this.until = g.now + (opts.startGap ?? 2.5); this.rep = null;
-    if (!opts.quiet) g.setCenter(this.info.name, this.info.help);
+    if (!opts.quiet) { g.brief({ ...BRIEFS[kind], info: this.usesLevel() ? `${this.levelName()} bot` : '' }); if (!g.headless) this.until = g.now; }
   }
 
   mk(color, passive, weapon = 'rifle') {
@@ -632,7 +634,7 @@ export class Drill {
       score: this.info.name,
       timer: `Set ${this.setNo} · rep ${Math.min(n + (this.phase === 'live' ? 1 : 0), this.reps)} / ${this.reps}${lvl}`,
       drill: `<h4>${this.info.name}</h4>
-        <div class="k">${this.info.help}</div>
+        <div class="k">${BRIEFS[this.kind].goal}</div>
         <div style="margin-top:4px">${live}</div>
         <div><span class="k">This set:</span> <b>${ok} / ${n}</b> · <span class="k">streak</span> <b>${this.streak}</b> · <span class="k">best streak</span> ${this.best.streak}${this.best.set ? ` · <span class="k">best set</span> ${this.best.set}%` : ''}</div>
         ${n ? `<div class="k">${this.summary(set)}</div>` : ''}

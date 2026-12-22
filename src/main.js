@@ -2,6 +2,8 @@ import * as THREE from './three.js';
 import { DT, MOVE, WEAPONS, BOT_PRESETS, DEFAULT_SETTINGS, YAW_DEG_PER_COUNT, UNITS_PER_M, AIM_PUNCH, FIRE_RANGE, PENETRATION } from './config.js';
 import { World, Body, dirFromAngles, anglesTo } from './physics.js';
 import { MAPS, buildMap, validateSetups, moveBox } from './maps.js';
+import { dressMap, roomFor } from './rooms.js';
+import { Briefing } from './brief.js';
 const LANE_APPROACHES = { hold: 'holds deep', offAngle: 'holds an off-angle', tight: 'tight-peeks', wide: 'wide-peeks', bait: 'baits, then peeks the other side', slow: 'clears slowly', fast: 'clears fast' };
 import { AimCalibration } from './aimcal.js';
 import { DemoRecorder } from './demo.js';
@@ -126,7 +128,7 @@ class Game {
     // CS2 FOV: 90° horizontal at 4:3 == 73.74° vertical (all modes: duel, spray, strafe, spectate, online)
     this.camera = new THREE.PerspectiveCamera(FOV_V, 1, 2, 12000);
     this.camera.rotation.order = 'YXZ';
-    this.scene.add(new THREE.HemisphereLight(0xe4ecf7, 0x51473b, 1.1));
+    this.scene.add(this.hemi = new THREE.HemisphereLight(0xe4ecf7, 0x51473b, 1.1)); // both lights: colours set by the room (rooms.js)
     const sun = this.sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -389,7 +391,8 @@ class Game {
     }
     const def = MAPS[id];
     this.mapGroup = buildMap(def, this.world, this.scene);
-    this.mapId = id;
+    this.mapId = id; this.room = null;
+    this.dress(roomFor(this.mode, id));
     this.sun.position.set(...def.sun);
     const errs = validateSetups(def, this.world);
     if (errs.length) console.warn('Setup problems:', errs);
@@ -406,6 +409,12 @@ class Game {
     if (this.mode !== 'online') this.buildMeta(id, def);
     else { this.metaToken = (this.metaToken || 0) + 1; this.meta = null; this.learner = null; this.heat?.setData(null); } // bots only
   }
+
+  // the briefing window before an exercise (brief.js); a headless game goes straight on
+  brief(o) { if (this.headless) o.onStart?.(); else this.briefing = new Briefing(this, o); }
+
+  // the look of the place: sky, light, textures, scenery
+  dress(id) { if (this.room !== id) { this.room = id; dressMap(this, id); } }
 
   // Sight lines between spots, then the map metrics and the site analysis. Runs in slices (or loads from the
   // IndexedDB cache) so the page stays responsive; this.meta is null until it's done.
@@ -478,13 +487,14 @@ class Game {
     if (mode !== 'online') this.leaveRoom();
     if ((mode === 'online') !== (this.mode === 'online')) this.mapId = null; // online skips the bots' map analysis: load afresh
     this.mode = mode;
+    this.briefing?.close(true);
     this.clearBots(); this.clearDecals();
     this.demo.cur = null; this.removeBombMesh(); this.bombUse = null;
     if (this.aimCal) { this.aimCal.dispose(); this.aimCal = null; }
     if (this.aimTest) { this.aimTest.dispose(); this.aimTest = null; }
     if (this.drill) { this.drill.dispose(); this.drill = null; }
     this.lockMove = false;
-    this.loadMap(this.mapFor(mode));
+    this.loadMap(this.mapFor(mode)); this.dress(roomFor(mode, this.mapId));
     const p = this.player;
     p.primary = this.settings.weapon; p.current = p.primary; p.lastWeapon = 'pistol';
     this.sfx = []; this.wasReloading = false; this.gunClip = null; this.knifeClip = null;
@@ -1421,6 +1431,7 @@ class Game {
     else if (this.mode === 'spray') this.sprayTick();
     else if (this.mode === 'strafe') this.strafeTick();
     else if (this.mode === 'aimtest') this.aimTest?.tick();
+    else if (this.briefing) this.briefing.tick();
     else if (this.drill) this.drill.tick();
     else if (this.mode === 'spec') this.specTick();
     else if (this.mode === 'online') this.net?.tick();
@@ -1472,6 +1483,7 @@ class Game {
       }
     }
 
+    const cine = this.briefing?.camera(this.camera);
     this.updateViewmodel(real);
     this.updateEffects(real);
     this.updateHud();
@@ -1482,7 +1494,7 @@ class Game {
     this.renderer.render(this.scene, this.camera);
     if (povBot) povBot.mesh.visible = povBot.alive;
     const subj = this.viewSubject();
-    if (subj?.alive) { this.renderer.clearDepth(); this.renderer.render(this.vmScene, this.vmCamera); }
+    if (subj?.alive && !cine) { this.renderer.clearDepth(); this.renderer.render(this.vmScene, this.vmCamera); }
   }
 
   // who the first-person view belongs to: the player, a spectated bot, or nobody (free camera)
@@ -2375,6 +2387,7 @@ class Game {
       // Ctrl+W / Ctrl+T / Ctrl+N for itself: pages can't cancel those.
       e.preventDefault();
       if (e.repeat) return;
+      if (this.briefing && ['Space', 'Enter', 'NumpadEnter'].includes(e.code)) { this.briefing.key(e.code); return; }
       this.keys.add(e.code);
       if (this.mode === 'spec') {
         if (e.code === 'Digit1') this.cycleSpecView(1, 'A');

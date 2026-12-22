@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { WeaponState } from './weapon.js';
 import { moveBox } from './maps.js';
+import { BRIEFS } from './brief.js';
 
 const START = [0, -1000], WALL_Z = -600, TARGET_Y = 64, D2R = Math.PI / 180;
 export const VIEW_RECOIL = 0.45; // share of the recoil that moves the view (main.js uses it for the camera)
@@ -53,7 +54,8 @@ export class SprayLadder {
     this.guide = new THREE.Group(); this.group.add(this.guide);
     this.makeNumber();
     this.setRing(0);
-    this.start(opts.inFull ? 0.6 : 3.5);
+    this.start(opts.inFull ? 0.6 : 0.5);
+    if (!opts.inFull) game.brief({ ...BRIEFS.F, info: '2 min' });
   }
 
   start(delay) {
@@ -62,7 +64,7 @@ export class SprayLadder {
     this.placeTarget(); g.lockMove = true; g.player.spawn(...START, 180);
     this.def = g.player.weapons[g.player.primary].def;
     this.gap(delay);
-    if (!this.opts.inFull) g.setCenter('Burst control', 'Mostly 2 or 3 bullets, longer bursts less and less often. Every bullet inside the lit ring, then the target moves. 2 minutes.');
+    g.setCenter('', '');
   }
   // between two sprays: no shooting (frozen), the marks stay up
   gap(secs) { this.phase = 'gap'; this.until = this.game.now + secs; this.game.frozen = true; }

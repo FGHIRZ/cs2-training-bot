@@ -49,9 +49,9 @@ export class SensCal extends AimCheck {
     const wk = Math.floor(Math.random() * PAIRS.length);
     this.plan = PAIRS[wk].map((s, j) => ({ ...s, m: 1, k: wk, first: j === 0, warm: true })).concat(trials(R1));
     this.base = game.settings.sens;
-    game.setCenter('Sensitivity finder', 'Keep your crosshair on the bot\'s head. The sensitivity changes between trials (you aren\'t told which): use the 2 s before it moves to get the feel. The first trial is a warm-up. About 6 minutes.');
   }
 
+  get briefId() { return 'sens'; }
   beforeSeg(step) { this.game.sensMul = step.m; this.lead = step.first ? 2 : 1; }
   gapAfter() {
     const b = this.plan[this.segs.length];

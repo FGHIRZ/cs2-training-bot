@@ -81,7 +81,7 @@ const range = {
 
 // Drill arena (Exercises, drills.js): an open square. You start at the south end (0, -1000) facing north. The peek
 // wall ('peekWall', 600 x 48, 224 high) is moved in front of you for the jiggle / shoulder-peek drill and parked
-// against the north wall for the others. Yellow lines: the counter-strafe lane (x -220 / +220), closed by invisible
+// against the north wall for the others. Yellow lines: the counter-strafe lane (x -220 / +220), shown and closed by invisible
 // player clips ('laneW', 'laneE', 'laneS', 'laneN') during that drill only (parked in the far corner otherwise).
 const drills = {
   id: 'drills',
@@ -89,13 +89,13 @@ const drills = {
   sun: [500, 1500, -400],
   boxes: [
     [-1300, -64, -1300, 1300, 0, 1300, F],
-    [-1332, 0, -1300, -1268, 320, 1300, W],
-    [1268, 0, -1300, 1332, 320, 1300, W],
-    [-1332, 0, -1332, 1332, 320, -1268, W],
-    [-1332, 0, 1268, 1332, 320, 1332, W],
+    [-1332, 0, -1300, -1268, 160, 1300, W],
+    [1268, 0, -1300, 1332, 160, 1300, W],
+    [-1332, 0, -1332, 1332, 160, -1268, W],
+    [-1332, 0, 1268, 1332, 160, 1332, W],
     [-1250, 0, 1226, -650, 224, 1274, W, 'peekWall'],
-    [-222, 0, -1120, -218, 0.6, -880, 'mark'],
-    [218, 0, -1120, 222, 0.6, -880, 'mark'],
+    [-222, 0, -1120, -218, 0.6, -880, 'mark', 'laneMarkW'],
+    [218, 0, -1120, 222, 0.6, -880, 'mark', 'laneMarkE'],
     // Peek duel: two big walls 300 u in front of your start with an 8 m gap between them (x -160 / +160); the bot
     // spawns behind one and peeks you through the gap. Built parked outside the arena; moved in by the drill.
     [-1268, 0, -4016, -160, 224, -3984, W, 'gapWallL'],
@@ -242,6 +242,7 @@ export function buildMap(def, world, scene) {
     m.castShadow = kind !== F && kind !== 'mark' && kind !== 'clip';
     if (kind === 'clip') m.visible = false;
     m.receiveShadow = true;
+    m.userData.kind = kind; m.userData.tag = tag; // rooms.js picks its look from these
     group.add(m);
     if (tag) group.userData.movable[tag] = { box, mesh: m };
   }

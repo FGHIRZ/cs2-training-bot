@@ -28,6 +28,7 @@ import { BOT_PRESETS } from './config.js';
 import { anglesTo, angleDiff, dirFromAngles } from './physics.js';
 import { counterStrafe } from './bot/movement.js';
 import { moveBox } from './maps.js';
+import { BRIEFS } from './brief.js';
 
 export const PATTERNS = {
   run: 'Runs across', adadS: 'Short ADAD', adadL: 'Long ADAD', adadR: 'Random ADAD + stops',
@@ -60,10 +61,11 @@ export class AimCheck {
     for (const pat of Object.keys(PATTERNS)) for (const rg of Object.keys(RANGES)) this.plan.push({ pat, rg });
     for (let i = this.plan.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [this.plan[i], this.plan[j]] = [this.plan[j], this.plan[i]]; }
     this.segs = []; this.seg = null;
-    this.phase = 'intro'; this.until = game.now + 3;
-    game.setCenter('Aim check', 'Keep your crosshair on the bot\'s head while it moves. No shooting, no moving. About 3 minutes.');
+    this.phase = 'intro'; this.until = game.now + (game.headless ? 3 : 0);
+    game.brief(BRIEFS[this.briefId]);
   }
 
+  get briefId() { return 'check'; }
   dispose() { this.done = true; this.game.lockMove = false; }
   onKill() {}
   onBotShot() {}

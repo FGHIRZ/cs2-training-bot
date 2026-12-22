@@ -4,6 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Duel Trainer</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" />
 <link rel="stylesheet" href="style.css" />
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -21,14 +23,14 @@
     <div id="timer"></div>
   </div>
   <div id="killfeed"></div>
-  <div id="center-msg"></div>
-  <div id="sub-msg"></div>
+  <div id="center"><div id="center-msg"></div><div id="sub-msg"></div></div>
   <div id="speedo"><span id="speed-val">0</span><div id="speed-bar"><div id="speed-fill"></div><div id="speed-thr"></div></div><span id="speed-tag"></span></div>
   <div id="vitals"><span class="lbl">HP</span><span id="hp">100</span><span class="lbl">AR</span><span id="ar">100</span></div>
   <div id="ammo"><span id="weapon-name"></span><span id="mag">30</span><span id="reserve">/ 90</span></div>
   <div id="drill"></div>
   <canvas id="pattern" width="180" height="260"></canvas>
   <div id="stats-overlay" class="hidden"></div>
+  <div id="brief"></div>
 </div>
 
 <div id="tuner" class="hidden">
@@ -58,7 +60,7 @@
     <!-- ============ PLAY ============ -->
     <div class="tab" id="tab-play">
       <h3 class="modes-h">Play</h3>
-      <div class="modes">
+      <div class="modes four">
         <label class="mode"><input type="radio" name="mode" value="duel" /><b>Duel</b><span>1v1 vs a bot</span></label>
         <label class="mode"><input type="radio" name="mode" value="bomb" /><b>Bomb site</b><span>plant or defuse vs bots</span></label>
         <label class="mode"><input type="radio" name="mode" value="online" /><b>Online</b><span>play your friends</span></label>
@@ -66,7 +68,7 @@
       </div>
       <h3 class="modes-h">Exercises</h3>
       <div class="modes">
-        <label class="mode"><input type="radio" name="mode" value="d-full" /><b>Full drill</b><span>the 6-step warm-up</span></label>
+        <label class="mode wide"><input type="radio" name="mode" value="d-full" /><b>Full drill</b><span>the 6-step warm-up: six exercises, six rooms</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-check" /><b>Aim check</b><span>track bots, find your weak spots</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-sens" /><b>Sensitivity finder</b><span>the sens you track best with</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-strafe" /><b>Counter-strafe</b><span>stop dead, first shot counts</span></label>

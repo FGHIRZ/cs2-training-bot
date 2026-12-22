@@ -19,6 +19,8 @@
 import { Drill, LEVELS, setWalls } from './drills.js';
 import { SprayLadder, LADDER_SECS, ladderLine } from './sprayladder.js';
 import { StopRing, goodSound, badSound } from './stopring.js';
+import { BRIEFS } from './brief.js';
+import { ROOMS } from './rooms.js';
 import { BOT_PRESETS } from './config.js';
 import { anglesTo, angleDiff } from './physics.js';
 
@@ -32,13 +34,14 @@ const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
 const pct = (a, b) => b ? `${Math.round(100 * a / b)}%` : '—';
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+// what each step says before it starts is in brief.js; its room is in rooms.js
 export const STEPS = [
-  { id: 'A', name: 'Stop at the gap', help: 'The sphere is hidden except through one gap. Strafe the way the arrow points until the gap faces you, stop (the speed bar says ACCURATE), and shoot the sphere through it. Then the gap moves, sometimes only a little. It gets narrower as you go.' },
-  { id: 'B', name: 'Shoot under fire', help: 'A bot aims at your head and shoots. Dodge it, and stop to shoot inside its circle: tap, burst or spray as you like, 1 point per bullet fired while stopped. Green circle = shoot now. Dying puts you back to 0: your best life counts.' },
-  { id: 'C', name: 'Headshot the dodger', help: 'You can\'t move, only aim. One bullet per bot, 4 seconds: only a headshot counts. It dodges badly at first, then better and better. Shoot when it freezes or reacts late.' },
-  { id: 'D', name: 'Headshots on the beat', help: 'A ring closes on your crosshair: strafe, stop, and tap the bot\'s head when the ring meets the green circle. Only taps on time and accurate count: headshot = kill, body = half. The bot stays until you hit it, then the ring rests a second.' },
-  { id: 'E', name: 'Peek duel', help: 'A bot comes out from behind a wall or a box, dodges and shoots at your head. Headshot it within 4 seconds; one shot every 0.6 s. The tick means you\'re accurate and ready. Win and it gets harder.' },
-  { id: 'F', name: 'Burst control', help: 'Fire the number of bullets written above the target, all inside the lit ring, and hold until the last one. Mostly 2 to 4 bullets, sometimes more. The target moves once you pass.' },
+  { id: 'A', name: BRIEFS.A.title, goal: BRIEFS.A.goal, room: 'orbit' },
+  { id: 'B', name: BRIEFS.B.title, goal: BRIEFS.B.goal, room: 'canyon' },
+  { id: 'C', name: BRIEFS.C.title, goal: BRIEFS.C.goal, room: 'garden' },
+  { id: 'D', name: BRIEFS.D.title, goal: BRIEFS.D.goal, room: 'neon' },
+  { id: 'E', name: BRIEFS.E.title, goal: BRIEFS.E.goal, room: 'snow' },
+  { id: 'F', name: BRIEFS.F.title, goal: BRIEFS.F.goal, room: 'lagoon' },
 ];
 // minutes per step, by Length
 const F_MINS = LADDER_SECS / 60;
@@ -213,15 +216,18 @@ export class FullDrill {
   dur() { return this.mins[this.idx] * 60; }
   prog() { return clamp01((this.game.now - this.t0) / (this.dur() * 0.9)); } // reaches the top at 90% of the step
 
-  intro() {
+  // done: the result of the step you just finished, shown above the next one
+  intro(done) {
     const g = this.game, s = this.step;
-    this.phase = 'intro'; this.until = g.now + 5;
+    this.phase = 'intro'; this.until = g.now + (g.headless ? 5 : 0); // on screen, the briefing waits for you
+    g.dress(s.room);
     this.ladder?.dispose(); this.ladder = null;
     this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; g.lockMove = false;
     setWalls(g, { lane: s.id === 'B' }); // B: a sideways corridor so you can't circle the bot (D: free, slow tempos need room; A: its own ring)
     g.player.spawn(...START, 180);
     this.ring?.dispose(); this.ring = s.id === 'A' ? new StopRing(g) : null; // already there while you read; puts you on its ring
-    g.setCenter(`Step ${s.id}: ${s.name}`, `${s.help} · ${this.mins[this.idx]} min`);
+    g.setCenter('', '');
+    g.brief({ ...BRIEFS[s.id], tag: `Step ${this.idx + 1} of ${STEPS.length} · ${ROOMS[s.room].name}`, info: `${this.mins[this.idx]} min`, step: [this.idx, STEPS.length], done });
   }
 
   begin() {
@@ -353,8 +359,13 @@ export class FullDrill {
     this.results[s.id] = r;
     this.inner?.dispose(); this.inner = null;
     this.tempo?.dispose(); this.tempo = null; this.danger = 0;
-    this.phase = 'between'; this.until = g.now + 5;
-    g.setCenter(`Step ${s.id} done`, stepLine(s.id, r), '#7dff9a');
+    if (g.headless) { this.phase = 'between'; this.until = g.now + 5; return; }
+    g.sound._beep(880, 0.12, 0.35, 'triangle'); setTimeout(() => g.sound._beep(1320, 0.25, 0.35, 'triangle'), 110);
+    if (this.idx < STEPS.length - 1) { this.idx++; this.intro({ name: s.name, ...score(s.id, r) }); return; }
+    // the last one: every result on one screen, then the menu
+    const rows = STEPS.filter((x) => this.results[x.id]).map((x) => { const q = score(x.id, this.results[x.id]); return [x.name, q.value, q.note, q.best]; });
+    this.phase = 'over'; this.save(false);
+    g.brief({ title: 'Full drill done', goal: rows.some((x) => x[3]) ? 'You beat your best. Here is the whole run.' : 'Here is the whole run.', tag: 'Results', table: rows, step: [STEPS.length, STEPS.length], go: 'Finish', count: false, onStart: () => this.finish() });
   }
 
   // a run is kept twice: in this browser (localStorage 'fullHist', the last 100) and on disk
@@ -384,7 +395,7 @@ export class FullDrill {
   }
 
   dispose() {
-    if (this.phase !== 'done') this.save(true); // quit midway: keep the steps you finished
+    if (this.phase !== 'done' && this.phase !== 'over') this.save(true); // quit midway: keep the steps you finished
     this.ladder?.dispose(); this.ladder = null; this.ring?.dispose(); this.ring = null;
     this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; this.timerEl?.remove(); this.timerEl = null; this.ringEl?.remove(); this.ringEl = null; this.done = true; }
 
@@ -492,22 +503,30 @@ export class FullDrill {
       }
     }
     return {
-      score: 'Full drill',
-      timer: `Step ${s.id} / F · ${this.phase === 'run' ? mmss(left) + ' left' : this.phase === 'intro' ? 'get ready' : ''}`,
-      drill: `<h4>Step ${s.id}: ${s.name}</h4><div class="k">${s.help}</div><div style="margin-top:4px">${live}</div>`,
+      score: this.phase === 'run' ? mmss(left) : s.name,
+      timer: `${this.idx + 1} / ${STEPS.length} · ${s.name}`,
+      drill: `<h4>${s.name}</h4><div class="k">${s.goal}</div><div class="live">${live}</div>`,
     };
   }
 }
 
-const perMin = (r) => ((r.wins + 0.5 * (r.half || 0)) / r.mins).toFixed(1); // D: kills a minute, a body shot = half
-function stepLine(id, r) {
-  if (r.ring) return `${r.ring.hits} hits (${(r.ring.hits / r.mins).toFixed(1)} a minute) · first shot good on ${pct(r.ring.clean, r.ring.hits)} · best streak ${r.ring.best}`;
-  if (id === 'F') return `${r.passed} bursts passed, ${r.fails} failed · longest ${r.reached} bullets`;
-  if (id === 'B') return `best life ${r.best} points · ${r.points} points in all · ${r.deaths} deaths · longest life ${r.longest.toFixed(1)} s`;
-  const base = `${r.wins} / ${r.reps} ${id === 'E' ? 'won' : 'kills'}${r.half ? ` + ${r.half} half (body)` : ''}`;
-  if (id === 'E') return `${base} · bot level reached: ${duelName(r.peak)} (${Math.round(r.peak * 100)}%)`;
-  return r.tempo ? `${r.wins} kills${r.half ? ` + ${r.half} half (body)` : ''} · ${r.tempo.good} good taps out of ${r.tempo.clicks} clicks` : base;
+// the number that sums a step up, and how it compares with your best in the saved runs
+const MAIN = {
+  A: [(r) => (r.ring ? r.ring.hits / r.mins : null), (v) => `${v.toFixed(1)} hits a minute`],
+  B: [(r) => r.best ?? null, (v) => `${v} point${v === 1 ? '' : 's'} in your best life`],
+  C: [(r) => (r.reps ? 100 * r.wins / r.reps : null), (v) => `${Math.round(v)}% headshots`],
+  D: [(r) => (r.free ? +perMin(r) : null), (v) => `${v.toFixed(1)} kills a minute`],
+  E: [(r) => (r.reps ? 100 * r.wins / r.reps : null), (v) => `${Math.round(v)}% of duels won`],
+  F: [(r) => r.passed ?? null, (v) => `${v} bursts passed`],
+};
+function score(id, r) {
+  const [get, say] = MAIN[id], v = get(r);
+  let hist = []; try { hist = JSON.parse(localStorage.getItem('fullHist') || '[]'); } catch { /* ignore */ }
+  const past = hist.map((x) => x.results?.[id]).filter((x) => x && x !== r).map(get).filter((x) => x != null), top = past.length ? Math.max(...past) : null;
+  return { value: v == null ? '—' : say(v), best: v != null && top != null && v > top, note: v == null || top == null ? '' : v > top ? `New best (was ${say(top)})` : `Best: ${say(top)}` };
 }
+
+const perMin = (r) => ((r.wins + 0.5 * (r.half || 0)) / r.mins).toFixed(1); // D: kills a minute, a body shot = half
 
 // ---------------------------------------------------------------- results (menu)
 export function showFullReport() {

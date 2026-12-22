@@ -85,6 +85,12 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   damage). Unlimited bullets, but one shot a second (a headshot wins; misses and body hits just cost you that second).
   A short tick plays the moment you become perfectly accurate: slow enough on the ground, and your spread and recoil
   recovered from your last tap.
+- **Briefing window** (`src/brief.js`): before every exercise, and between the steps of the Full drill, a window says what to do and
+  what counts (texts in `BRIEFS`), with the result of the step you just finished and your best. Nothing runs until you press
+  `Space`; then a 3-2-1 countdown. The Full drill ends on a screen with every result.
+- **Rooms** (`src/rooms.js`): each step has its own place: A Orbit, B Sunset canyon, C Cherry garden, D Neon city, E Snow outpost,
+  F Blue lagoon. Each single exercise and duel map uses one too (`MODE_ROOM`, `MAP_ROOM`). Looks only: sky, light, textures and
+  scenery outside the walls; nothing collides or changes what bots see. Walls stay lighter than the bots so heads stand out.
 - **Full drill** (src/fulldrill.js; Length: Short 7 min, Normal about 14 min, Long 17 min; Start at A–F): six
   steps in a row, each ramping up.
   **A** Stop at the gap (`src/stopring.js`): a sphere (40 u) in the middle, inside a thick cylinder (95 u) that hides it except
@@ -205,6 +211,8 @@ How it works: `serve.py` only relays messages between the players of a room (`/w
 | `src/bot/` | Bot AI, one module per job: perception (sight, tracking memory, movement complexity), targeting (head or body), aim spring, learned spray model, movement, view, threat map (`knowledge.js`) and site behaviours (`behaviors/`: hold, clear, rush). See `src/bot/README.md` |
 | `src/nav/` | `navgrid.js`: walkable grid (32-unit cells, stacked floors, steps, drops, crouch-jumps), A*, path smoothing. `follow.js`: walks a body along a path. `visibility.js`: who sees whom between spots (cached in IndexedDB) |
 | `src/meta/` | `geometry.js`: per-spot map metrics and site entries. `heatmap.js`: the H / K overlays. `learner.js`: the learned meta. `lab.js`: the Meta lab batch runner |
+| `src/rooms.js` | The look of each place: sky, light, textures, scenery |
+| `src/brief.js` | The briefing window and its texts |
 | `src/maps.js` | Grey-box maps and duel setups (+ a self-check that each setup's sightlines work) |
 | `src/quarry.js` | Quarry: an original two-site map (A / B sites, long, mid with doors and a CT bridge, catwalk, B tunnels, underpass) built from a 64-unit height grid; 7 duel setups, named areas, site-round spawns and sites |
 | `src/basin.js` | Basin: an original one-site map. An open plain (about 2300 × 1200 u) with the bomb site on it (crates, stacks, low walls, a boulder, a hut with doors and a window, a tower with a head-glitch parapet, a hill, a site platform). CTs reach the plain first (5.5 s, site 6.4 s); Ts come in through three chokepoints (Gate ~8 s, Canyon 8–12 s, East ledge with a drop 8–12 s, depending on the spawn), before CTs can reach the forward spots (tower 9.3 s, hill 9.4 s, T-side chokes 10–11 s). 3 duel setups |
