@@ -2,7 +2,7 @@
 // Runs come from this browser (localStorage 'fullHist', written by fulldrill.js) and from disk (GET /fullruns:
 // research/demos/full/*.json), merged by date, so clearing the browser loses nothing.
 const $ = (id) => document.getElementById(id);
-const NAMES = { A: 'Counter-strafe tempo', B: 'Survive', C: 'Dodge & tap, ramping', D: 'Tempo kills', E: 'Dodge duel, ramping' };
+const NAMES = { A: 'Counter-strafe tempo', B: 'Survive', C: 'Dodge & tap, ramping', D: 'Tempo kills', E: 'Dodge duel, ramping', F: 'Spray ladder' };
 const WHY = { m: 'moving', e: 'early', l: 'late', o: 'off the beat', n: 'no strafe', d: 'two on one click', '?': 'other' };
 const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
 const C = {}; // colours, read once from results.html's CSS variables
@@ -32,6 +32,8 @@ const METRICS = [
   { id: 'Dscore', step: 'D', name: 'Score (body = ½)', unit: '%', get: (r) => r.D && pctOf(r.D.wins + 0.5 * (r.D.half || 0), r.D.reps) },
   { id: 'Dgood', step: 'D', name: 'Good taps', unit: '%', get: (r) => r.D && pctOf(r.D.tempo.good, r.D.tempo.clicks) },
   { id: 'Ewon', step: 'E', name: 'Duels won', unit: '%', get: (r) => r.E && pctOf(r.E.wins, r.E.reps) },
+  { id: 'Fpass', step: 'F', name: 'Sprays passed', unit: '', get: (r) => r.F?.passed ?? null },
+  { id: 'Fclean', step: 'F', name: 'Pass rate', unit: '%', get: (r) => (r.F?.passed != null ? pctOf(r.F.passed, r.F.tries) : null) },
 ];
 const fmtV = (m, v) => (v == null ? '—' : `${v.toFixed(m.dec ?? 0)}${m.unit}`);
 function deltaHtml(m, now, before, what) {
@@ -120,6 +122,19 @@ function repChart(r, id) {
     <div class="legend">${keys.map(([c, l, x]) => (x ? `<span><b style="color:${c}">×</b> ${l}</span>` : `<span><i style="background:${c}"></i>${l}</span>`)).join('')}<span><i style="background:${C.s1};border-radius:1px;height:2px;width:14px;vertical-align:3px"></i>success over the last 8 bots</span></div>
     ${id !== 'D' ? '<p class="note">The bot gets harder from left to right.</p>' : ''}`;
 }
+// F: how often you passed, by the number of bullets in the spray
+function ladderChart(r) {
+  const by = Object.entries(r.by || {}); if (!by.length) return '<p class="note">No detail by length for this run.</p>';
+  const y = lin(0, 100, H - M.b, M.t + 14), slot = (W - M.l - M.r) / Math.max(6, by.length), bw = Math.min(46, slot - 10);
+  let s = yAxis(y, [0, 50, 100], (t) => `${t}%`);
+  by.forEach(([n, [ok, all]], i) => {
+    const v = (100 * ok) / all, cx = M.l + (i + 0.5) * slot, h = Math.max(2, H - M.b - y(v));
+    s += `<rect x="${cx - bw / 2}" y="${H - M.b - h}" width="${bw}" height="${h}" rx="4" fill="${C.s1}"${tip(`${n} bullet${n === '1' ? '' : 's'}: <b>${Math.round(v)}%</b> · ${ok} passed of ${all} tries`)}/>
+      <text x="${cx}" y="${H - M.b - h - 5}" text-anchor="middle" style="fill:${C.text}">${ok}/${all}</text><text x="${cx}" y="${H - M.b + 16}" text-anchor="middle">${n}</text>`;
+  });
+  s += `<line x1="${M.l}" x2="${W - M.r}" y1="${H - M.b}" y2="${H - M.b}" stroke="${C.axis}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Pass rate by bullets in the spray">${s}</svg><p class="note">Pass rate by bullets in the spray (passed / tries).</p>`;
+}
 // progress: one metric across runs (the selected run is the big dot)
 function trendChart(m, runs, sel) {
   const pts = runs.map((r, i) => ({ i, v: m.get(r.results), r })).filter((p) => p.v != null);
@@ -156,6 +171,9 @@ function stepCard(id, r, prev) {
   } else if (id === 'B') {
     detail = `${r.deaths} deaths · average life ${r.avgLife?.toFixed(1) ?? '—'} s${r.look != null ? ` · looking inside the circle <b>${r.look}%</b> of the time (only that time counts)` : ''} · its hit rate ${r.shots ? Math.round((100 * r.hits) / r.shots) : '—'}%`;
     chart = livesChart(r);
+  } else if (id === 'F') {
+    detail = `${r.weapon === 'rifle2' ? 'M4A4' : 'AK-47'} · ${r.tries} sprays, ${r.fails} failed · longest <b>${r.reached} bullets</b>${r.passed == null ? ' · older version of the exercise' : ''}`;
+    chart = ladderChart(r);
   } else {
     detail = `${r.wins} of ${r.reps} ${id === 'E' ? 'won' : 'killed'} · first half ${r.firstHalf[0]}/${r.firstHalf[1]}, second half (harder) ${r.secondHalf[0]}/${r.secondHalf[1]}${r.time != null ? ` · ${Math.round(r.time * 1000)} ms to the headshot` : ''}${r.mistakes ? ` · shots during its mistakes ${r.caught}/${r.mistakes}` : ''}${id === 'E' ? ` · it killed you ${r.deaths}×` : ''}`;
     chart = repChart(r, id);
@@ -188,7 +206,7 @@ function render(state) {
   app.innerHTML = `<div class="bar"><label class="k">Run</label><select id="pick">${opts}</select>
       <span class="k">sensitivity ${(+run.sens).toFixed(2)} · ${run.len}${run.partial ? ' · stopped early' : ''}</span></div>
     <h2>This run</h2><p class="sub">Hover the charts for details.</p>
-    <div class="grid">${['A', 'B', 'C', 'D', 'E'].map((id) => stepCard(id, run.results[id], prev)).join('')}</div>
+    <div class="grid">${['A', 'B', 'C', 'D', 'E', 'F'].map((id) => stepCard(id, run.results[id], prev)).join('')}</div>
     ${progress(runs, sel)}`;
   $('pick').onchange = (e) => { state.sel = +e.target.value; render(state); };
 }

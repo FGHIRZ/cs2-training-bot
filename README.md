@@ -34,7 +34,7 @@ Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input
   - **Data from CS2:** spread, inaccuracy stand / crouch / move / fire / jump / jump-initial / jump-apex / land / ladder / reload, recovery times (stand, crouch, Final, transition bullets), recoil angle / variance / magnitude / variance / seed, cycle time, range & range modifier, damage, armor ratio, headshot multiplier, max speed — all read from `scripts/weapons.vdata_c` for the AK-47, M4A4 (vdata `weapon_m4a1`) and Desert Eagle.
   - **Inaccuracy:** `m_fAccuracyPenalty` (in 1/1000 rad) sits at the posture baseline (stand, crouch, or stand + `jump` while airborne, + reload inaccuracy), raised instantly when the new baseline is higher and otherwise decaying exponentially with the recovery time (`0.1^(dt/τ)`, τ = crouch / stand → Final over the transition bullets, ×4 in the air). Each shot adds `inaccuracyFire`; landing adds `inaccuracyLand`. `GetInaccuracy` = penalty + movement term (speed remapped from 0.34 to 0.95 × max speed, linear; `factor^0.25` while crouched) + airborne term (`jumpApex` for |vz| ≤ 200, blending to `jumpInitial` at 800), clamped to 1 rad.
   - **Spread:** two independent uniform disks — the inaccuracy radius and the weapon's intrinsic `m_flSpread` — sampled and summed as a vector on the view plane, then `atan` onto yaw/pitch.
-  - **Recoil / spray:** the spray pattern kicks aim punch per bullet (degrees; the view follows 45% of it, like `view_recoil_tracking`, bullets follow all of it). The recoil index is continuous (`m_flRecoilIndex`): each shot adds 1, and when firing pauses for more than 1.1 × cycle time it decays as `exp(-2 ln10 dt) = 10^(-2 dt)` and snaps to 0 at the 0.1 cutoff. The spray pattern entry and recovery-transition index are the integer part of it (as in `int nRecoilIndex = m_flRecoilIndex`), so a new burst resumes where the decayed index sits and drops back to bullet 1 once it falls below 1 — e.g. a 5-bullet burst is fully reset after ~0.5 s, a 20-bullet spray after ~0.8 s, a full 30-bullet spray after ~0.9 s. The aim punch decays exponentially (8/s) with a linear term (18°/s) once the burst is over. The AK-47 and M4A4 patterns are the published per-bullet measurements (median bullet offset minus view angle over pro demos, SamGu-NRX/cs2-stats); CS2's own 64-shot table is generated in code from `m_nRecoilSeed`, which is kept in the data but not used to regenerate it. The Desert Eagle pattern is still an approximation.
+  - **Recoil / spray (`src/recoil.js`):** CS2's recoil engine. Each weapon's `m_nRecoilSeed` generates its fixed 64-shot table of kicks (AK-47 223, M4A4 38965, Desert Eagle 1454); each shot adds its kick to the aim punch velocity, and the punch moves and decays at 128 Hz (8/s exponential + 18°/s linear, velocity 4.5/s), during the spray as well as after it. The view follows 45% of the punch, like `view_recoil_tracking`, bullets follow all of it. The recoil index is continuous (`m_flRecoilIndex`): each shot adds 1, and when firing pauses for more than 1.1 × cycle time it decays as `exp(-2 ln10 dt) = 10^(-2 dt)` and snaps to 0 at the 0.1 cutoff. The spray pattern entry and recovery-transition index are the integer part of it (as in `int nRecoilIndex = m_flRecoilIndex`), so a new burst resumes where the decayed index sits and drops back to bullet 1 once it falls below 1 — e.g. a 5-bullet burst is fully reset after ~0.5 s, a 20-bullet spray after ~0.8 s, a full 30-bullet spray after ~0.9 s. The resulting sprays match the per-bullet offsets measured in pro demos (SamGu-NRX/cs2-stats) to about 0.04° on average for the AK-47 and M4A4, and the same code matches ten other CS2 weapons (`research/recoil_check.mjs`). The Desert Eagle comes from its seed too, but there is no demo data to check it against.
   - **Aim punch when hit (flinch, `AIM_PUNCH` in `src/config.js`):** from CS2/CS:GO's `CCSPlayer::TraceAttack`. A chest or stomach hit kicks the victim's aim up by `0.1 × pre-armour damage` with no armor, and `0.005 ×` (20× less) while any kevlar is left, clamped at 4° (AK-47: 3.6° vs 0.18°). A headshot without a helmet adds `0.5 ×` headshot damage (clamp 12°); with a helmet it adds nothing. Arms, legs and neck add nothing. The kick is a separate offset that decays as `exp(-18 dt)` (`view_punch_decay`, gone in about 0.2 s); it moves the camera and the victim's next bullets and is applied to the player (bots / online shooters), bots hit by the player or other bots and the spectate POV.
   - **Optional cheat-gated accuracy (off by default, matching CS2 matchmaking):** strafing and turning inaccuracy are implemented in `weapon.js` behind `RECOIL.strafeEnabled` / `RECOIL.turningEnabled` (`sv_strafing_inaccuracy_enabled = false`, bias `0.5`, scale `0.1`; `sv_turning_inaccuracy_enabled = false`, angle_min `4°`, decay `0.8` — the public GameTracking-CS2 convar defaults). They are disabled by default like live CS2 but can be enabled for private-server parity tests.
   - **Wall penetration / armor:** `traceShot` in `main.js` walks air and solid intervals through `world.raycastIntervals`: air applies `rangeModifier^(distance/500)` and each solid wall thickness `T` loses `T²/(24·penMod) + penPowerLoss + dmgMod·D` (same-material wood/cardboard `penMod 3`, plastic `2`, concrete/metal `1`, glass `penMod 3 / dmgMod 0.05`); bullets stop when remaining damage drops below 1 HP, with penetration budget 4 and 3000 u max distance. Hitgroup/armor resolution (`evaluateDamage` / `applyDamageToTarget`) follows `ApplyArmorDamageCalculation`: head/neck require a helmet, chest/stomach/arms use kevlar, legs are never protected; armored health damage is `scaled × (m_flArmorRatio × 0.5)`, armor durability costs `max(1, (scaled − new) × 0.5)`, overflow when armor is exhausted spills into health, and final health/armor loss is truncated.
@@ -84,7 +84,7 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   just cost you that second).
   A short tick plays the moment you become perfectly accurate: slow enough on the ground, and your spread and recoil
   recovered from your last tap.
-- **Full drill** (src/fulldrill.js; Length: Short 5 min, Normal about 12 min, Long 15 min; Start at A–E): five
+- **Full drill** (src/fulldrill.js; Length: Short 7 min, Normal about 14 min, Long 17 min; Start at A–F): six
   steps in a row, each ramping up.
   **A** Counter-strafe tempo, free to move (40 → 85 BPM, peak held for the last quarter), silent: a ring
   closes on your crosshair and meets the inner circle on each beat (green during the ±250 ms window). Stop and tap
@@ -100,6 +100,7 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   headshot it. Only taps on tempo and accurate count: a headshot is a kill (chime), a body or arm hit half a
   kill (two mid notes), an on-tempo miss a soft knock; off-tempo hits don't count (misses don't end the rep, 8 s per bot).
   **E** Dodge duel (walls, peek, one shot every 0.6 s, accurate tick) from Easy to Hard, bot aim included.
+  **F** Spray ladder (below), always 2 minutes.
   A time bar under the crosshair shows how long you have left for each bot in C and E.
   Results per step in the menu, and a **feedback page** (`results.html`, linked from the menu): for any run, every
   tap against the click (A, D) with what went wrong, each life (B), each bot with the success rate over time (C, D,
@@ -107,6 +108,13 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   date, with the change since your previous and first run, and a table of all runs. Each run (also one you quit
   midway: the steps you finished) is kept in the browser (last 100) and on disk in `research/demos/full/rNNN.json`
   (never overwritten); the page reads both (`GET /fullruns`, from this PC only), so clearing the browser loses nothing.
+- **Spray ladder** (`src/sprayladder.js`, also step F of the Full drill): sprays in the proportion you use them, each
+  extra bullet half as likely, from 2 bullets: 2 3 2 4 2 3 2 5… (`lengthAt()`: a new longest spray each time you've done twice as many,
+  so about 8 bullets in a good run; 10 at most). Every bullet must land inside the lit ring (`RINGS`: 2–3 bullets 2.5 u,
+  4–6 4 u, 7–10 6 u, 10 m away: too small to pass from 3 bullets on without following the recoil), then the target moves (at least 6°); a fail or letting go early retries on the
+  same target, with no limit on tries. 2 minutes, score = sprays passed. The gun has no random spread here (`WeaponState.noSpread`), only recoil. The number to fire is written above the target. Bullets are marked
+  green / red on the target and, numbered, in a zoomed view beside it; the sign says which way the misses went, and
+  the Spray guide setting shows the path your crosshair must follow.
 - **Survive** (5–20 rounds a set): the reverse of Dodge & tap. A bot stands 11–19 m away and tracks your head with
   the difficulty's aim, shooting whenever it's on you (real damage; a headshot kills). You can't shoot: dodge (strafe,
   change direction, crouch, jump) for 4, 6 or 10 s. Every shot it fires is logged with what you were doing; the
@@ -180,9 +188,10 @@ How it works: `serve.py` only relays messages between the players of a room (`/w
 
 | File | What it does |
 |---|---|
-| `src/config.js` | All tuning: movement constants, weapons (damage, inaccuracy, recoil patterns), bot presets |
+| `src/config.js` | All tuning: movement constants, weapons (damage, inaccuracy, recoil seeds), bot presets |
 | `src/physics.js` | AABB world, ray casts, Source-style movement (friction, accel, air strafe, step-up) |
-| `src/weapon.js` | Fire rate, ammo, recoil pattern + punch decay, movement/fire inaccuracy, damage model |
+| `src/weapon.js` | Fire rate, ammo, recoil index, movement/fire inaccuracy, damage model |
+| `src/recoil.js` | CS2 recoil engine: seed → kick table, aim punch, spray patterns |
 | `src/hitboxes.js` | CS2's 19 hitbox capsules, animation blend (idle / walk / run / crouch, jump takeoff, in-air, crouched in-air, 4 directions) plus approximate aim pitch, ray-capsule hit test, capsule body for bots |
 | `src/poses.js` | Capsule positions baked from CS2's rifle animation clips (generated, don't edit) |
 | `src/bot/` | Bot AI, one module per job: perception (sight, tracking memory, movement complexity), targeting (head or body), aim spring, learned spray model, movement, view, threat map (`knowledge.js`) and site behaviours (`behaviors/`: hold, clear, rush). See `src/bot/README.md` |
@@ -297,7 +306,7 @@ The **Meta lab** tab in the menu runs hundreds of site rounds on the chosen map 
 - **New weapon**: add to `WEAPONS` in `config.js`; the pattern is cumulative `[pitchUp, yawRight]` degrees per bullet.
 - **New bot behaviour**: movement roles in `src/bot/movement.js` (pick the role in `Game.startRound`); aim / spray / head-or-body logic in their own modules under `src/bot/`.
 
-Weapon stats (damage, armor, range, fire rate, speed, spread, inaccuracy, recovery, recoil parameters) are taken from CS2's `scripts/weapons.vdata_c`, and the accuracy / spread / recovery / decay rules follow CS2's `C_CSWeaponBase` pipeline (see *CS2 parity* above). AK-47 and M4A4 spray patterns are published per-bullet measurements from [SamGu-NRX/cs2-stats](https://github.com/SamGu-NRX/cs2-stats) (`app/src/stats/recoil.ts`, median over pro demos). The Desert Eagle pattern and the bot presets are still hand-tuned approximations. Tune everything in `config.js`.
+Weapon stats (damage, armor, range, fire rate, speed, spread, inaccuracy, recovery, recoil parameters) are taken from CS2's `scripts/weapons.vdata_c`, and the accuracy / spread / recovery / decay rules follow CS2's `C_CSWeaponBase` pipeline (see *CS2 parity* above). Spray patterns are generated from CS2's recoil seeds and checked against the per-bullet measurements of [SamGu-NRX/cs2-stats](https://github.com/SamGu-NRX/cs2-stats) (`app/src/stats/recoil.ts`, median over pro demos). The bot presets are hand-tuned. Tune everything in `config.js`.
 
 ## Agent skins
 

@@ -11,7 +11,7 @@ function perBullet(def, m, sigma, ctrl, crouch, n = 5, N = 20000) {
     let t = 0;
     for (let k = 0; k < n; k++) {
       while (!w.canFire(t)) { w.update(1 / 512, t, body); t += 1 / 512; }
-      const pp = w.punch.p, py = w.punch.y, r = w.fire(t, body);
+      const r = w.fire(t, body), pp = r.punch.p, py = r.punch.y;
       const sx = (r.dy - py) + py * (1 - ctrl) + randn() * sigma, sy = (r.dp - pp) + pp * (1 - ctrl) + randn() * sigma;
       const x = Math.tan(sx * D2R) * d, y = Math.tan(sy * D2R) * d;
       if (x * x + y * y <= 4.3 * 4.3) hits[k]++;

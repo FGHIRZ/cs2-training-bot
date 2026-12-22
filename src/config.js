@@ -1,6 +1,7 @@
 // Global tuning. Units are Source-style "units" (1 unit ≈ 1 inch, ~39.37 units per metre).
 // Weapon stats come from CS2's game data (see WEAPONS); movement constants are CS2's default cvars.
-// Rifle recoil patterns are published measurements (see below); punch decay and bot presets are hand-tuned.
+// Recoil comes from each weapon's CS2 seed (recoil.js); bot presets are hand-tuned.
+import { sprayPattern } from './recoil.js';
 
 export const TICK = 64;
 export const DT = 1 / TICK;
@@ -36,36 +37,13 @@ export const MOVE = {
   accurateFraction: 0.34, // below 34% of weapon max speed you are "accurate" (same as RECOIL.lowSpeed)
 };
 
-// Recoil patterns are cumulative bullet offsets in degrees: [pitchUp, yawRight], relative to bullet 1.
-// AK-47 and M4A4: published per-bullet kick from SamGu-NRX/cs2-stats (app/src/stats/recoil.ts, median of
-// bullet direction minus view angle over 489 pro demos). Source convention is [pitch down, yaw]; pitch is negated
-// here. Yaw is taken as positive = right (bullets 10-15 drift left, as the AK pattern does on a wall).
-const AK47 = [
-  [0, 0], [0.2099, -0.1085], [1.2721, 0.0015], [2.867, -0.1461], [4.6183, -0.1969], [6.2682, 0.4629],
-  [7.7557, 0.8987], [8.8796, 1.6131], [9.7384, 0.797], [9.5332, -1.4883], [9.7462, -2.7133], [10.2799, -2.0815],
-  [10.3725, -2.8549], [10.0297, -4.2203], [10.2341, -4.4578], [10.4595, -2.4663], [10.7903, -1.301], [11.117, -0.4705],
-  [11.1476, 0.9157], [10.6732, 2.7721], [10.6912, 1.784], [10.8067, 1.9936], [11.0957, 1.6118], [11.3729, 1.1694],
-  [11.2156, 2.1538], [11.2784, 2.5007], [11.4, 1.4536], [11.2392, -0.3641], [10.3777, -2.7356], [10.2889, -3.6459],
-];
-const M4A4 = [
-  [0, 0], [0.1851, 0.0405], [0.7508, 0.0715], [1.6725, -0.2021], [2.8829, 0.0863], [4.182, -0.3115],
-  [5.4531, -0.559], [6.3451, 0.267], [7.1325, 0.8445], [7.3182, 2.0508], [7.7721, 1.8038], [8.1681, 0.9001],
-  [8.0898, -0.6863], [7.9227, -2.0785], [7.5548, -3.3838], [7.7893, -3.475], [8.193, -3.0585], [8.1168, -3.5703],
-  [7.8757, -4.2866], [8.0516, -4.2239], [8.1954, -2.5088], [8.411, -1.7947], [8.4548, -0.4135], [8.6445, 0.1232],
-  [8.8059, 0.7344], [8.9184, 0.2022], [9.0192, 0.4436], [9.1471, 0.646], [9.2594, 0.8237], [9.3296, 1.0656],
-];
-// Desert Eagle: no published per-bullet data; original approximation.
-const PISTOL = [[0, 0], [2.3, 0.15], [4.2, -0.35], [5.8, 0.3], [7.0, -0.2], [7.9, 0.5], [8.6, -0.1]];
-
 // Weapon stats below are extracted from CS2's scripts/weapons.vdata_c (pak01_dir.vpk), primary mode, current build.
 // Inaccuracy / spread / recovery fields are ×1000 (the game stores tangent-unit radii: 1000 = 1 rad).
 // Conversions: armorPen = m_flArmorRatio / 2, reloadTime = m_flDisallowAttackAfterReloadStartDuration,
 // reserve = m_nPrimaryReserveAmmoMax clips × mag. `jump` is m_flInaccuracyJump (added to the standing baseline
 // while airborne), `jumpInitial` / `jumpApex` are m_flInaccuracyJumpInitial / Apex, `land` is m_flInaccuracyLand.
-// `recoil` holds m_flRecoilAngle/…Variance, m_flRecoilMagnitude/…Variance, m_nRecoilSeed (the engine generates its
-// 64-shot recoil table from the seed; see RECOIL below).
-// Only the per-bullet spray patterns are not from vdata: AK-47 and M4A4 are published measurements (median bullet
-// offset minus view angle over pro demos, SamGu-NRX/cs2-stats recoil.ts), Desert Eagle is an approximation.
+// `recoil` holds m_flRecoilAngleVariance, m_flRecoilMagnitude/…Variance, m_nRecoilSeed (m_flRecoilAngle is 0 for all
+// of them); `pattern`, the spray it produces, is computed from it below.
 export const WEAPONS = {
   rifle: {
     id: 'rifle', name: 'AK-47', slot: 1, automatic: true,
@@ -76,7 +54,6 @@ export const WEAPONS = {
     inacc: { stand: 6.41, crouch: 4.81, move: 175.06, fire: 7.8, jump: 140.76, jumpInitial: 100.94, jumpApex: 0, land: 0.242, ladder: 140, reload: 0 },
     recovery: { stand: 0.368, crouch: 0.305257, standFinal: 0.506, crouchFinal: 0.419728, transition: [2, 5] },
     recoil: { angleVar: 70, magnitude: 30, magnitudeVar: 0, seed: 223 },
-    pattern: AK47,
   },
   rifle2: {
     id: 'rifle2', name: 'M4A4', slot: 1, automatic: true,
@@ -87,7 +64,6 @@ export const WEAPONS = {
     inacc: { stand: 4.9, crouch: 4.1, move: 137.88, fire: 7.0, jump: 97.27, jumpInitial: 94.41, jumpApex: 0, land: 0.192, ladder: 110.994, reload: 0 },
     recovery: { stand: 0.338941, crouch: 0.2421, standFinal: 0.466044, crouchFinal: 0.332888, transition: [2, 5] },
     recoil: { angleVar: 70, magnitude: 23, magnitudeVar: 0, seed: 38965 },
-    pattern: M4A4,
   },
   pistol: {
     id: 'pistol', name: 'Desert Eagle', slot: 2, automatic: false,
@@ -98,7 +74,6 @@ export const WEAPONS = {
     inacc: { stand: 4.2, crouch: 2.18, move: 48.1, fire: 72.23, jump: 40.55, jumpInitial: 548.82, jumpApex: 331.55, land: 0.043, ladder: 152, reload: 0 },
     recovery: { stand: 0.8112, crouch: 0.449927, standFinal: 0.8112, crouchFinal: 0.449927, transition: [3, 10] },
     recoil: { angleVar: 60, magnitude: 48.2, magnitudeVar: 18, seed: 1454 },
-    pattern: PISTOL,
   },
   // Default knife (weapon_knife in scripts/weapons.vdata_c): max speed 250, armorRatio 1.7 → armorPen 0.85,
   // headshot ×4 (m_nDamage 50 is unused: melee damage comes from CKnife::SwingOrStab, below). No range falloff
@@ -125,14 +100,15 @@ export const WEAPONS = {
   },
 };
 
+// Spray pattern of a held-down magazine, [up, right] in degrees from bullet 1: what bots learn and the HUD draws.
+for (const def of Object.values(WEAPONS)) if (def.recoil) def.pattern = sprayPattern(def);
+
 // CS2 shooting mechanics constants (client.dll: C_CSWeaponBase::GetInaccuracy / UpdateAccuracyPenalty /
 // GetRecoveryTime / FX_CalculateSpread; convar defaults).
 export const RECOIL = {
   decayCoefficient: 2.0, // weapon_recoil_decay_coefficient: recoil index × exp(-2 ln10 dt) once firing pauses
   decayThreshold: 1.1,   // ...pause = more than cycleTime × 1.1 since the last shot (never while holding full-auto)
   cutoff: 0.1,           // recoil index snaps to 0 (pattern / recovery reset) at or below this
-  decayExp: 8,           // weapon_recoil_decay2_exp: aim punch exponential decay (1/s)
-  decayLin: 18,          // weapon_recoil_decay2_lin: aim punch linear decay (degrees/s)
   airRecovery: 4.0,      // recovery time ×4 while airborne
   lowSpeed: 0.34,        // movement inaccuracy starts above 0.34 × max speed (same as the crouch speed)
   highSpeed: 0.95,       // ...and maxes out at 0.95 × max speed
@@ -263,7 +239,7 @@ export const DEFAULT_SETTINGS = {
   drillReps: 20, // Exercises, dodge drills: shots in a set (then the results)
   surviveTime: 6, // Exercises, Survive: seconds to stay alive
   evadeReps: 10, // Exercises, Survive: rounds in a set (then the results)
-  fullLen: 'normal', // Exercises, Full drill: short (1 min a step) / normal (about 12 min) / long (3 min a step)
+  fullLen: 'normal', // Exercises, Full drill: short (1 min a step) / normal (about 14 min) / long (3 min a step)
   fullStart: 'A', // Exercises, Full drill: the step to start at
   recordDemos: true, // duel: save every round as a demo (demo.js, research/demos/)
   specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'lane' (corridor duel), 'aim' (aim calibration)

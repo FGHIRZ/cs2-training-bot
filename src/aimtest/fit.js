@@ -224,8 +224,8 @@ function simSpray(n, P, weaponId) {
     aim.step(bot, 0, 0, DT, P, true, rec.y, -rec.p);
     if (w.canFire(now)) {
       if (w.recoilIdx < 0.5) sm.newSpray(P);
-      shots.push({ ay: bot.yaw - w.punch.y, ap: bot.pitch + w.punch.p, ty: 0, tp: 0 });
-      w.fire(now, body); w.ammo = def.mag;
+      const { punch } = w.fire(now, body); w.ammo = def.mag;
+      shots.push({ ay: bot.yaw - punch.y, ap: bot.pitch + punch.p, ty: 0, tp: 0 });
     }
   }
   return shots;

@@ -10,6 +10,7 @@ import { Drill } from './drills.js';
 import { AimCheck } from './aimcheck.js';
 import { SensCal } from './senscal.js';
 import { FullDrill } from './fulldrill.js';
+import { SprayLadder, VIEW_RECOIL } from './sprayladder.js';
 import { loadProfile, installProfile } from './aimtest/profile.js';
 import { WeaponState, evaluateDamage, addFlinch } from './weapon.js';
 import { penetrateSurface } from './ballistics.js';
@@ -37,7 +38,6 @@ import { preloadAgents, createAgentFigure, agentForColor } from './agents.js';
 import { preloadViewmodel, viewmodelLoaded, createViewmodel, viewmodelClip } from './viewmodel.js';
 
 const $ = (id) => document.getElementById(id);
-const VIEW_RECOIL = 0.45;     // share of aim punch that moves the view
 const D2R = Math.PI / 180;
 const _vmMuzzle = new THREE.Vector3(); // scratch: CS2 viewmodel gun muzzle position
 // CS2 FOVs use Source's convention: horizontal at 4:3, expanding horizontally on wider screens (vertical constant).
@@ -535,7 +535,7 @@ class Game {
     } else if (mode === 'aimtest') {
       this.aimTest = new AimTest(this);
     } else if (mode.startsWith('d-')) {
-      this.drill = mode === 'd-check' ? new AimCheck(this) : mode === 'd-sens' ? new SensCal(this) : mode === 'd-full' ? new FullDrill(this) : new Drill(this, mode.slice(2));
+      this.drill = mode === 'd-check' ? new AimCheck(this) : mode === 'd-sens' ? new SensCal(this) : mode === 'd-full' ? new FullDrill(this) : mode === 'd-ladder' ? new SprayLadder(this) : new Drill(this, mode.slice(2));
     } else if (mode === 'strafe') {
       p.spawn(0, 0, 180);
       this.strafe = { decelStart: null, prevSpeed: 0, log: [], lastStop: NaN, respawn: [] };
@@ -1452,6 +1452,7 @@ class Game {
       this.threatView.show(tb?.know && tb.alive ? tb : null, this.meta.vis);
     }
     if (running) this.handleFire(this.now + this.acc);
+    w.updatePunch(this.now + this.acc);
 
     // camera
     let povBot = null;
@@ -1549,6 +1550,7 @@ class Game {
       return null;
     }
     const bot = this.specBot(this.specView), w = bot.weapon;
+    w.updatePunch(this.now + this.acc);
     cam.position.lerpVectors(bot.body.prev, bot.body.pos, alpha);
     cam.position.y += bot.body.eye;
     cam.rotation.set((bot.pitch + bot.aimPunch + w.punch.p * VIEW_RECOIL) * D2R, (bot.yaw - w.punch.y * VIEW_RECOIL) * D2R, 0);
@@ -1793,7 +1795,6 @@ class Game {
   playerShoot(now) {
     const p = this.player, w = p.weapon, b = p.body;
     const accurate = w.isAccurate(b), speed = b.speed2d;
-    const pre = { p: w.punch.p, y: w.punch.y }; // recoil before this bullet (aim test: aim point without spread)
     const view = { yaw: p.yaw, pitch: p.pitch };
     const res = w.fire(now, b, view);
     this.sound.shot(null, w.def.id);
@@ -1808,7 +1809,7 @@ class Game {
     }
     if (this.aimTest) { // aim test: targets don't take damage, the test decides what a hit does
       if (hit.bot) { this.hitmarker(hit.group === 'head'); this.sound.hit(hit.group === 'head', true, true); }
-      this.aimTest.onShot(now, pre, hit);
+      this.aimTest.onShot(now, res.punch, hit); // recoil of this bullet: aim point without spread
       return;
     }
     this.shotNoise(p, origin, dir, hit);

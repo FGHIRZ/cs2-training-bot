@@ -1,4 +1,4 @@
-// Full drill (Exercises → Full drill): five steps in a row, each a few minutes, each getting harder as it goes.
+// Full drill (Exercises → Full drill): six steps in a row, each a few minutes, each getting harder as it goes.
 //
 //   A  Counter-strafe tempo. A metronome clicks; on each click stop and tap once (anywhere, there's no target).
 //      A tick tells you when you're accurate, a chime that the shot was good, a buzzer that it wasn't: moving, off
@@ -12,10 +12,12 @@
 //      dodging bot with those taps.
 //   E  Dodge duel, ramping. It peeks from behind a wall, dodges and shoots back; the accurate tick is on. It starts
 //      easy and gets harder.
+//   F  Spray ladder (sprayladder.js). Short sprays often, long ones rarely; always 2 minutes.
 //
 // Each step reuses the exercise engine (drills.js Drill, with opts) or the Tempo judge below. At the end: results
 // per step in the menu, saved to research/demos/full/rNNN.json.
 import { Drill, LEVELS, setWalls } from './drills.js';
+import { SprayLadder, LADDER_SECS, ladderLine } from './sprayladder.js';
 import { BOT_PRESETS } from './config.js';
 import { anglesTo, angleDiff } from './physics.js';
 
@@ -33,9 +35,11 @@ export const STEPS = [
   { id: 'C', name: 'Dodge & tap, ramping', help: 'You can\'t move: only aim. One bullet: headshot the dodging bot. It starts slow and clumsy and gets sharper as you go. Punish its mistakes.' },
   { id: 'D', name: 'Tempo kills', help: 'Keep the ring\'s tempo (strafe, stop as it closes, tap when it meets the green circle). Only taps on tempo and accurate count: headshot = kill (chime), body = half (two notes). Off-tempo hits don\'t count.' },
   { id: 'E', name: 'Dodge duel, ramping', help: 'It peeks from behind a wall, dodges and shoots back. Unlimited bullets, one shot every 0.6 s. The tick says you\'re accurate and ready. It gets harder as you go.' },
+  { id: 'F', name: 'Spray ladder', help: 'Fire the number of bullets written above the target: half the time 2, a quarter 3, an eighth 4… as in a match. Every bullet must land inside the lit ring, then the target moves; it stays until you pass. Hold until the last bullet.' },
 ];
 // minutes per step, by Length
-const LENGTHS = { short: [1, 1, 1, 1, 1], normal: [2, 2, 2.5, 2.5, 3], long: [3, 3, 3, 3, 3] };
+const F_MINS = LADDER_SECS / 60;
+const LENGTHS = { short: [1, 1, 1, 1, 1, F_MINS], normal: [2, 2, 2.5, 2.5, 3, F_MINS], long: [3, 3, 3, 3, 3, F_MINS] };
 
 // the dodging bot below Easy: slow, long predictable legs, lots of stops and mistakes, no fakes
 const EASY0 = { speed: 0.42, react: 0.45, leg: [0.6, 1.1], stops: 0.4, juke: 0, mistake: 0.5, stopToShoot: 0.35, fireDelay: 1.1 };
@@ -213,6 +217,7 @@ export class FullDrill {
   intro() {
     const g = this.game, s = this.step;
     this.phase = 'intro'; this.until = g.now + 5;
+    this.ladder?.dispose(); this.ladder = null;
     this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; g.lockMove = false;
     setWalls(g, { lane: s.id === 'B' }); // B: a sideways corridor so you can't circle the bot (A, D: free, slow tempos need room)
     g.player.spawn(...START, 180);
@@ -232,6 +237,7 @@ export class FullDrill {
       this.inner = new Drill(g, 'dodge', { ...base, limit: 8, multi: true, silent: true, level: () => lerpLevel(EASY0, LEVELS.easy, k()), levelName: () => 'Easy' });
     }
     if (s.id === 'E') this.inner = new Drill(g, 'duel', { ...base, limit: 4, fireGap: () => 0.6, level: () => lerpLevel(LEVELS.easy, LEVELS.hard, k()), params: () => lerpParams(BOT_PRESETS.easy, BOT_PRESETS.hard, k()), levelName: () => `${Math.round(k() * 100)}%` });
+    if (s.id === 'F') this.ladder = new SprayLadder(g, { inFull: true });
     // for the feedback page: each bot as [seconds into the step, result (1 kill / 0.5 body on tempo / 0 miss or time up /
     // -1 it killed you), ms to the headshot or null, difficulty 0..1]
     this.events = []; this.bLives = []; this.bRaw = []; this.bCount = 0; this.bLook = 0; this.bTicks = 0; this.looking = false;
@@ -253,6 +259,7 @@ export class FullDrill {
     this.inner?.tick();
     this.tempo?.tick(now);
     if (this.step.id === 'B') { this.alarm(now); this.lookTick(); }
+    if (this.ladder) { this.ladder.tick(); if (this.ladder.over) this.endStep(); return; } // its own clock
     if (now - this.t0 >= this.dur()) this.endStep();
   }
 
@@ -310,6 +317,7 @@ export class FullDrill {
       r.caught = set.flatMap(x => [...(x.prev || []), x]).filter(x => x.window).length;
       r.mistakes = set.reduce((a, x) => a + (x.mistakes || 0), 0);
     }
+    if (this.ladder) { Object.assign(r, this.ladder.result()); this.ladder.dispose(); this.ladder = null; }
     this.results[s.id] = r;
     this.inner?.dispose(); this.inner = null;
     this.tempo?.dispose(); this.tempo = null; this.danger = 0;
@@ -345,11 +353,13 @@ export class FullDrill {
 
   dispose() {
     if (this.phase !== 'done') this.save(true); // quit midway: keep the steps you finished
+    this.ladder?.dispose(); this.ladder = null;
     this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; this.timerEl?.remove(); this.timerEl = null; this.ringEl?.remove(); this.ringEl = null; this.offEl?.remove(); this.offEl = null; this.done = true; }
 
   // events from main.js
   onShot(now, hit, info) {
     if (this.phase !== 'run') return true;
+    if (this.ladder) return this.ladder.onShot(now, hit);
     if (this.step.id === 'D') return this.tempoShot(now, hit, info);
     this.tempo?.onShot(now, info);
     return this.inner ? this.inner.onShot(now, hit, info) : true;
@@ -426,10 +436,11 @@ export class FullDrill {
 
   hud() {
     const g = this.game, now = g.now, s = this.step;
-    const left = this.phase === 'run' ? Math.max(0, this.dur() - (now - this.t0)) : this.dur();
+    const left = this.ladder ? this.ladder.left() : this.phase === 'run' ? Math.max(0, this.dur() - (now - this.t0)) : this.dur();
     let live = '';
     this.drawTimer(now); this.drawRing();
     if (this.phase === 'run') {
+      if (this.ladder) { this.ladder.drawSign(); live += `<div>${this.ladder.line()}</div>`; }
       if (this.tempo) { live += `<div>${this.tempo.line(now)}</div>`; this.tempo.draw(now); }
       const set = this.inner?.set || [];
       if (s.id === 'B') {
@@ -452,7 +463,7 @@ export class FullDrill {
     }
     return {
       score: 'Full drill',
-      timer: `Step ${s.id} / E · ${this.phase === 'run' ? mmss(left) + ' left' : this.phase === 'intro' ? 'get ready' : ''}`,
+      timer: `Step ${s.id} / F · ${this.phase === 'run' ? mmss(left) + ' left' : this.phase === 'intro' ? 'get ready' : ''}`,
       drill: `<h4>Step ${s.id}: ${s.name}</h4><div class="k">${s.help}</div><div style="margin-top:4px">${live}</div>`,
     };
   }
@@ -460,6 +471,7 @@ export class FullDrill {
 
 function stepLine(id, r) {
   if (r.tempo && id === 'A') { const t = r.tempo; return `${t.good} good taps out of ${t.clicks} clicks · best streak ${t.best} · peak ${t.peakBpm} BPM`; }
+  if (id === 'F') return `${r.passed} sprays passed, ${r.fails} failed · longest ${r.reached} bullets`;
   if (id === 'B') return `longest life ${r.longest.toFixed(1)} s · average ${r.avgLife?.toFixed(1) ?? '—'} s · ${r.deaths} deaths${r.look != null ? ` · looking at it ${r.look}% of the time` : ''}`;
   const base = `${r.wins} / ${r.reps} ${id === 'E' ? 'won' : 'kills'}${r.half ? ` + ${r.half} half (body)` : ''}`;
   return r.tempo ? `${base} · ${r.tempo.good} good taps out of ${r.tempo.clicks} clicks` : base;
@@ -470,7 +482,7 @@ export function showFullReport() {
   const el = document.getElementById('full-report');
   if (!el) return;
   let hist = []; try { hist = JSON.parse(localStorage.getItem('fullHist') || '[]'); } catch { /* ignore */ }
-  if (!hist.length) { el.innerHTML = '<p class="note">No results yet. Press Play: about 12 minutes (Normal).</p>'; return; }
+  if (!hist.length) { el.innerHTML = '<p class="note">No results yet. Press Play: about 14 minutes (Normal).</p>'; return; }
   const h = hist[0], R = h.results;
   const rows = STEPS.filter(s => R[s.id]).map(s => {
     const r = R[s.id];
@@ -480,6 +492,8 @@ export function showFullReport() {
       detail = `good taps ${t.good} / ${t.clicks} clicks (${pct(t.good, t.clicks)}) · best streak ${t.best} · peak ${t.peakBpm} BPM · timing ±${t.timing != null ? Math.round(t.timing * 1000) : '—'} ms<br>
         <span class="k">wrong: moving ${t.moving} · early ${t.early} · late ${t.late} · off the beat ${t.off} · no strafe ${t.noStrafe} · double ${t.double} · clicks with no shot ${t.missedClicks}</span>`;
       if (s.id === 'D') detail = `headshots ${r.wins} · body shots (½) ${r.half || 0} · out of ${r.reps} bots · score ${pct(r.wins + 0.5 * (r.half || 0), r.reps)}<br>` + detail;
+    } else if (s.id === 'F') {
+      detail = ladderLine(r);
     } else if (s.id === 'B') {
       detail = `longest life <b>${r.longest.toFixed(1)} s</b> · average ${r.avgLife?.toFixed(1) ?? '—'} s · ${r.deaths} deaths · its hit rate ${pct(r.hits, r.shots)}`;
     } else {
@@ -487,8 +501,8 @@ export function showFullReport() {
     }
     return `<tr><td><b>${s.id}</b> ${s.name}<br><span class="k">${r.mins} min</span></td><td>${detail}</td></tr>`;
   }).join('');
-  const past = hist.slice(0, 6).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>${STEPS.map(s => { const r = x.results[s.id]; if (!r) return '<td>—</td>'; return `<td>${s.id === 'A' ? pct(r.tempo.good, r.tempo.clicks) : s.id === 'B' ? r.longest.toFixed(1) + ' s' : pct(r.wins + 0.5 * (r.half || 0), r.reps)}</td>`; }).join('')}</tr>`).join('');
+  const past = hist.slice(0, 6).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>${STEPS.map(s => { const r = x.results[s.id]; if (!r) return '<td>—</td>'; return `<td>${s.id === 'A' ? pct(r.tempo.good, r.tempo.clicks) : s.id === 'B' ? r.longest.toFixed(1) + ' s' : s.id === 'F' ? r.passed ?? '—' : pct(r.wins + 0.5 * (r.half || 0), r.reps)}</td>`; }).join('')}</tr>`).join('');
   el.innerHTML = `<div class="ac-report"><div class="k">${new Date(h.date).toLocaleString()} · sensitivity ${(+h.sens).toFixed(2)} · ${h.len}</div>
     <table class="ac-t" style="margin-top:6px">${rows}</table>
-    <table class="ac-t" style="margin-top:8px"><tr class="k"><td>Recent</td><td>A good taps</td><td>B longest life</td><td>C kills</td><td>D kills</td><td>E won</td></tr>${past}</table></div>`;
+    <table class="ac-t" style="margin-top:8px"><tr class="k"><td>Recent</td><td>A good taps</td><td>B longest life</td><td>C kills</td><td>D kills</td><td>E won</td><td>F sprays</td></tr>${past}</table></div>`;
 }

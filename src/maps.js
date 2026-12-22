@@ -100,6 +100,8 @@ const drills = {
     // spawns behind one and peeks you through the gap. Built parked outside the arena; moved in by the drill.
     [-1268, 0, -4016, -160, 224, -3984, W, 'gapWallL'],
     [160, 0, -4016, 1268, 224, -3984, W, 'gapWallR'],
+    // Spray ladder (sprayladder.js): the wall behind its target, parked; moved to 400 u in front of your start
+    [-400, 0, -4516, 400, 300, -4484, W, 'sprayWall'],
     // the lane's invisible walls (Counter-strafe drill), parked; inner faces at x ±220, z -1120 / -880
     [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneW'],
     [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneE'],

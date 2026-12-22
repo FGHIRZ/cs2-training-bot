@@ -202,3 +202,11 @@ table.aimprof tr.k td { color: var(--muted); }
 #cfg-drop { border: 1px dashed #5a6472; border-radius: 6px; padding: 12px; text-align: center; font-size: 13px; }
 #cfg-drop.over { border-color: #7dff9a; background: rgba(125, 255, 154, .08); }
 #cfg-result .ok { color: #7dff9a; }
+/* Spray ladder: the sign above the target */
+#ladder-sign { position: fixed; left: 50%; top: 12%; transform: translateX(-50%); width: 720px; pointer-events: none; z-index: 6; text-align: center; color: #fff; text-shadow: 0 2px 5px #000; }
+#ladder-sign .n { font-size: 38px; font-weight: 800; line-height: 1.1; }
+#ladder-sign .need { font-size: 16px; color: #cfd5df; }
+#ladder-sign .bar { height: 6px; width: 200px; margin: 7px auto; border-radius: 3px; overflow: hidden; background: rgba(0, 0, 0, .55); }
+#ladder-sign .bar i { display: block; height: 100%; }
+#ladder-sign .msg { font-size: 16px; font-weight: 700; min-height: 1.4em; }
+#ladder-zoom { position: fixed; left: calc(50% - 430px); top: 36%; width: 240px; height: 240px; pointer-events: none; z-index: 6; border-radius: 8px; border: 1px solid #ffffff30; }

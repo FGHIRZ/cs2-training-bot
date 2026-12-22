@@ -1,4 +1,5 @@
 import { RECOIL, AIM_PUNCH } from './config.js';
+import { AimPunch, recoilTable } from './recoil.js';
 
 const LN10 = Math.LN10, RAD2DEG = 180 / Math.PI;
 const _clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -21,8 +22,9 @@ const _viewDir = (yawDeg, pitchDeg = 0) => {
 //                       clamped to 1 rad.
 //   FX_CalculateSpread  two independent uniform disks (inaccuracy radius & intrinsic m_flSpread radius) added
 //                       as a vector on the view plane.
-//   Recoil              spray pattern kick per bullet (degrees, aim punch); the recoil index decays exponentially
-//                       once firing pauses, and snaps to 0 below the cutoff (pattern / recovery restart).
+//   Recoil              each shot kicks the aim punch with its entry of the weapon's seeded table (recoil.js); the
+//                       recoil index decays exponentially once firing pauses, and snaps to 0 below the cutoff
+//                       (pattern / recovery restart).
 export class WeaponState {
   constructor(def) {
     this.def = def;
@@ -36,7 +38,8 @@ export class WeaponState {
     this.penalty = 0;          // m_fAccuracyPenalty, in 1/1000 rad
     this.recoilIdx = 0;        // integer part of recoilTime: shot position in the spray pattern / recovery transition
     this.recoilTime = 0;       // m_flRecoilIndex: continuous index, decays after firing stops (pattern follows it)
-    this.punch = { p: 0, y: 0 }; // aim punch in degrees (bullet offset from the view angles)
+    this.aimPunch = new AimPunch();
+    this.punch = { p: 0, y: 0 }; // aim punch now, in degrees (bullet offset from the view angles)
     this.lastShot = -10;
     this.infinite = false;
     // Optional turning inaccuracy state (CS2 C_CSWeaponBase fields; cvar default off).
@@ -127,16 +130,11 @@ export class WeaponState {
       if (this.recoilTime <= RECOIL.cutoff) this.recoilTime = 0;
       this.recoilIdx = Math.floor(this.recoilTime + 1e-9);
     }
-    // aim punch decays once the burst is over
-    if (idle) {
-      const k = Math.exp(-RECOIL.decayExp * dt), lin = RECOIL.decayLin * dt;
-      for (const a of ['p', 'y']) {
-        let v = this.punch[a] * k;
-        v = Math.abs(v) <= lin ? 0 : v - Math.sign(v) * lin;
-        this.punch[a] = v;
-      }
-    }
+    this.updatePunch(now);
   }
+
+  // the aim punch at time now (also called between ticks, for a smooth view)
+  updatePunch(now) { this.punch = this.aimPunch.at(now); }
 
   // composite inaccuracy (tangent units, radians): GetInaccuracy
   // view: optional {yaw, pitch} view angles, needed for strafing inaccuracy when that cvar is enabled.
@@ -205,30 +203,32 @@ export class WeaponState {
     return now - this.lastSlashAt > (this.lastSlashHit ? s.hitDelay : s.missDelay) + 0.4;
   }
 
-  // Fires one bullet. Returns {dp, dy} bullet offset from the view angles, in degrees.
+  // Fires one bullet. Returns {dp, dy} bullet offset from the view angles, in degrees, and the recoil part of it (punch).
   fire(now, body, view = null) {
     const d = this.def;
-    const inacc = this.inaccuracy(body, view);
+    const inacc = this.noSpread ? 0 : this.inaccuracy(body, view); // noSpread: recoil only (Spray ladder)
+    // while the trigger is held, a shot belongs to its exact time in the cadence, not to the tick or frame handling it
+    const late = now - this.nextFire, at = late > 0 && late < 0.04 ? this.nextFire : now;
+    const punch = this.aimPunch.at(at);
     // FX_CalculateSpread: inaccuracy disk + intrinsic spread disk, summed as vectors on the view plane
     const r1 = Math.random() * inacc, t1 = Math.random() * Math.PI * 2;
-    const r2 = Math.random() * d.spread / 1000, t2 = Math.random() * Math.PI * 2;
+    const r2 = this.noSpread ? 0 : Math.random() * d.spread / 1000, t2 = Math.random() * Math.PI * 2;
     const sx = Math.cos(t1) * r1 + Math.cos(t2) * r2;
     const sy = Math.sin(t1) * r1 + Math.sin(t2) * r2;
     const out = {
-      dp: this.punch.p + Math.atan(sy) * RAD2DEG,
-      dy: this.punch.y + Math.atan(sx) * RAD2DEG,
+      dp: punch.p + Math.atan(sy) * RAD2DEG,
+      dy: punch.y + Math.atan(sx) * RAD2DEG,
+      punch,
       inacc,
       index: this.recoilIdx,
     };
-    // advance the spray pattern: punch for the *next* bullet. The pattern entry is the integer part of the continuous
-    // recoil index, so a shot after a partial pause resumes from the decayed position and a full pause restarts at 1.
-    const pat = d.pattern;
-    const ri = this.recoilTime;
-    const i = Math.min(Math.floor(ri + 1e-9), pat.length - 2);
-    this.punch.p += pat[i + 1][0] - pat[i][0];
-    this.punch.y += pat[i + 1][1] - pat[i][1];
-    this.recoilTime = Math.min(ri + 1, pat.length - 1);
-    this.recoilIdx = Math.min(Math.floor(this.recoilTime + 1e-9), pat.length - 1);
+    // kick with the table entry at the integer part of the continuous recoil index, so a shot after a partial pause
+    // resumes from the decayed position and a full pause restarts at 1
+    const table = recoilTable(d);
+    this.aimPunch.kick(at, table[Math.floor(this.recoilTime + 1e-9) % table.length]);
+    this.updatePunch(now);
+    this.recoilTime += 1;
+    this.recoilIdx = Math.floor(this.recoilTime + 1e-9);
 
     this.penalty += d.inacc.fire;
     this.ammo--;

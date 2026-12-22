@@ -12,7 +12,7 @@ export function killTime(def, d, sigma, ctrl, len, pause, crouch = false, maxT =
   let ax = randn() * sigma, ay = randn() * sigma;
   while (t <= maxT) {
     if (t >= next && w.canFire(t)) {
-      const pp = w.punch.p, py = w.punch.y, r = w.fire(t, body);
+      const r = w.fire(t, body), pp = r.punch.p, py = r.punch.y;
       const sx = (r.dy - py) + py * (1 - ctrl) + ax, sy = (r.dp - pp) + pp * (1 - ctrl) + ay;
       const x = Math.tan(sx * D2R) * d, y = Math.tan(sy * D2R) * d;
       let g = null;

@@ -24,8 +24,8 @@ function engage(def, distU, mode, aimAt, sigma, ctrl, maxT = 3) {
   while (t < maxT) {
     w.update(dt, t, body);
     if (t >= nextAt && w.canFire(t)) {
-      const pp = w.punch.p, py = w.punch.y; // recoil the shooter must pull against
       const r = w.fire(t, body);
+      const pp = r.punch.p, py = r.punch.y; // recoil the shooter must pull against
       // bullet direction offset = spread (r minus punch) + uncompensated recoil + aim noise
       const sx = (r.dy - py) + py * (1 - ctrl) + randn() * sigma, sy = (r.dp - pp) + pp * (1 - ctrl) + randn() * sigma;
       const x = aim.x + Math.tan(sx * D2R) * distU, y = aim.y + Math.tan(sy * D2R) * distU;

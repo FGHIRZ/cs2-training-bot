@@ -2,6 +2,7 @@ import { showReport } from './aimcheck.js';
 import { showSensReport } from './senscal.js';
 import { showDodgeReport, showEvadeReport } from './drills.js';
 import { showFullReport } from './fulldrill.js';
+import { showLadderReport } from './sprayladder.js';
 import { BOT_PRESETS } from './config.js';
 import { MAPS, DUEL_MAPS } from './maps.js';
 import { cleanRoom } from './net/online.js';
@@ -175,10 +176,11 @@ export function initMenu(game) {
     if (s.mode === 'd-dodge' || s.mode === 'd-duel') showDodgeReport(s.mode.slice(2));
     if (s.mode === 'd-evade') showEvadeReport();
     if (s.mode === 'd-full') showFullReport();
+    if (s.mode === 'd-ladder') showLadderReport();
     $('specA-label').textContent = aim ? 'Shooter (AK-47)' : site ? 'CTs (blue, M4A4)' : 'Blue bot (M4A4)';
     $('specB-label').textContent = site ? 'Ts (orange, AK-47)' : 'Orange bot (AK-47)';
     $('mode-title').textContent = { duel: 'Duel', bomb: 'Bomb site', spray: 'Spray lab', strafe: 'Moving dummies', spec: 'Spectate', online: 'Online', aimtest: 'Aim test',
-      'd-check': 'Aim check', 'd-sens': 'Sensitivity finder', 'd-strafe': 'Counter-strafe', 'd-peek': 'Jiggle & shoulder peek', 'd-transfer': 'Spray transfer', 'd-dodge': 'Dodge & tap', 'd-duel': 'Dodge duel', 'd-evade': 'Survive', 'd-full': 'Full drill' }[s.mode] || 'Duel';
+      'd-check': 'Aim check', 'd-sens': 'Sensitivity finder', 'd-strafe': 'Counter-strafe', 'd-peek': 'Jiggle & shoulder peek', 'd-transfer': 'Spray transfer', 'd-ladder': 'Spray ladder', 'd-dodge': 'Dodge & tap', 'd-duel': 'Dodge duel', 'd-evade': 'Survive', 'd-full': 'Full drill' }[s.mode] || 'Duel';
   };
 
   const mapSel = $('map'), setupSel = $('setup');
