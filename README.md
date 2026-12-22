@@ -17,7 +17,14 @@ Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input
 - **Movement keys** (Settings → General): Auto reads keys by position, so ZQSD on a French AZERTY keyboard and WASD
   on QWERTY both work with no change. WASD or ZQSD reads the letter instead; with ZQSD, A switches to the last weapon
   (Q's job on QWERTY).
-- **4:3 stretched** (Settings → General): the view is made for a 4:3 screen (90° wide, same 73.74° vertical) and
+- **Vertical sensitivity** (Settings → General): up/down speed as a multiple of the sideways one, CS's
+  `m_pitch ÷ m_yaw` (×1 by default; ×1.33 evens out a 4:3 stretched picture).
+- **Import from CS2** (`src/cfgimport.js`): drop files anywhere on the menu, or pick them in Settings. A `.cfg` or
+  `cs2_user_convars_0_slot0.vcfg` gives the sensitivity, `m_pitch` / `m_yaw` and crosshair (size, gap, thickness, colour,
+  dot, outline); `cs2_video.txt` gives the resolution, so the stretched view (a `.cfg` never holds it). Binds and
+  everything else are ignored. The new pixel crosshair commands (`cl_crosshair_length`, `_gap`, `_thickness`) and the
+  older ones (scaled by height / 480; approximate) both work. Files are read in the browser, never uploaded.
+- **Stretched view** (Settings → General; 4:3, 5:4 or 16:10): at 4:3 the view is made for a 4:3 screen (90° wide, same 73.74° vertical) and
   drawn across the whole window, like CS2 at a 4:3 resolution stretched on a 16:9 monitor: models look wider and you
   see less to the sides. Mouse sensitivity is unchanged in degrees per count, so the screen moves faster sideways, as
   in CS2. No effect on a 4:3 window.

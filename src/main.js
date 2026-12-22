@@ -31,6 +31,7 @@ import { MetaLab } from './meta/lab.js';
 import { Online, cleanRoom, newRoom } from './net/online.js';
 import { Sound } from './audio.js';
 import { initMenu, applyCrosshair } from './ui.js';
+import { STRETCH } from './cfgimport.js';
 import { preloadWeapons, createWeaponMesh, CONV } from './weapons.js';
 import { preloadAgents, createAgentFigure, agentForColor } from './agents.js';
 import { preloadViewmodel, viewmodelLoaded, createViewmodel, viewmodelClip } from './viewmodel.js';
@@ -110,6 +111,7 @@ class Player {
 class Game {
   constructor() {
     this.settings = merge(structuredClone(DEFAULT_SETTINGS), this.loadStored());
+    if (this.settings.stretch === true) this.settings.stretch = '4:3'; // it was a checkbox
     this.canvas = $('view');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -273,9 +275,10 @@ class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
-    // 4:3 stretched (settings.stretch): the view is made for a 4:3 screen (same vertical field of view, 90° wide
-    // instead of 106°) and drawn across the whole window, so everything looks wider, as on a stretched monitor
-    const aspect = this.settings?.stretch ? 4 / 3 : w / h;
+    // stretched (settings.stretch, e.g. 4:3): the view is made for that screen shape (same vertical field of view, 90°
+    // wide at 4:3 instead of 106°) and drawn across the whole window, so everything looks wider, crosshair included
+    const aspect = STRETCH[this.settings?.stretch] || w / h;
+    document.documentElement.style.setProperty('--ch-stretch', w / h / aspect);
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
     this.vmCamera.aspect = aspect; this.vmCamera.updateProjectionMatrix();
   }
@@ -2322,15 +2325,16 @@ class Game {
     document.addEventListener('mousemove', (e) => {
       if (this.paused || this.tuning) return;
       const k = this.settings.sens * (this.sensMul || 1) * YAW_DEG_PER_COUNT; // sensMul: the sensitivity finder's trial (senscal.js)
+      const kv = k * (this.settings.pitchRatio || 1); // up/down
       if (this.mode === 'spec') { // only the free camera looks around; POV follows the bot
         if (this.specView !== 'free') return;
         this.fc.yaw -= e.movementX * k;
-        this.fc.pitch = Math.max(-89, Math.min(89, this.fc.pitch - e.movementY * k));
+        this.fc.pitch = Math.max(-89, Math.min(89, this.fc.pitch - e.movementY * kv));
         return;
       }
       const p = this.player;
       p.yaw -= e.movementX * k;
-      p.pitch = Math.max(-89, Math.min(89, p.pitch - e.movementY * k));
+      p.pitch = Math.max(-89, Math.min(89, p.pitch - e.movementY * kv));
     });
     document.addEventListener('mousedown', (e) => {
       if (this.paused || this.tuning) return;

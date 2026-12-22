@@ -182,9 +182,13 @@
         <section>
           <h2>General</h2>
           <div class="row"><label>Sensitivity <small>(same as in-game)</small></label><input id="sens" type="number" step="0.01" min="0.05" max="20" /></div>
+          <div class="row"><label>Vertical sensitivity <small>(× the sideways one; m_pitch ÷ m_yaw)</small></label><input id="pitchRatio" type="number" step="0.01" /></div>
           <div class="row"><label>Volume</label><input id="volume" type="range" min="0" max="1" step="0.05" /></div>
           <div class="row"><label>Movement keys</label><select id="keyLayout"><option value="auto">Auto (by key position)</option><option value="wasd">WASD (English)</option><option value="zqsd">ZQSD (French)</option></select></div>
-          <div class="row"><label>4:3 stretched <small>(wider models, less to the sides)</small></label><input id="stretch" type="checkbox" /></div>
+          <div class="row"><label>Stretched view <small>(wider models, less to the sides)</small></label><select id="stretch"><option value="">Off</option><option value="4:3">4:3 stretched</option><option value="5:4">5:4 stretched</option><option value="16:10">16:10 stretched</option></select></div>
+          <h3>Import from CS2</h3>
+          <div id="cfg-drop"><span>Drop your .cfg here (and cs2_video.txt for the aspect ratio)</span> <button id="cfg-pick" type="button">Choose files</button><input id="cfg-file" type="file" accept=".cfg,.vcfg,.txt" multiple hidden /></div>
+          <div id="cfg-result" class="note"></div>
           <h3>On screen</h3>
           <div class="row"><label>Speed meter</label><input id="showSpeed" type="checkbox" /></div>
           <div class="row"><label>Bullet tracers</label><input id="showTracers" type="checkbox" /></div>
@@ -193,9 +197,9 @@
         <section>
           <h2>Crosshair</h2>
           <div class="ch-preview"><div id="ch-demo"><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i><i class="d"></i></div></div>
-          <div class="row"><label>Size</label><input id="ch-size" type="range" min="1" max="16" step="0.5" /></div>
-          <div class="row"><label>Gap</label><input id="ch-gap" type="range" min="-2" max="10" step="0.5" /></div>
-          <div class="row"><label>Thickness</label><input id="ch-thickness" type="range" min="0.5" max="4" step="0.5" /></div>
+          <div class="row"><label>Size</label><input id="ch-size" type="range" min="0" max="30" step="0.5" /></div>
+          <div class="row"><label>Gap</label><input id="ch-gap" type="range" min="-5" max="20" step="0.5" /></div>
+          <div class="row"><label>Thickness</label><input id="ch-thickness" type="range" min="0.5" max="10" step="0.5" /></div>
           <div class="row"><label>Colour</label><input id="ch-color" type="color" /></div>
           <div class="row"><label>Dot</label><input id="ch-dot" type="checkbox" /></div>
           <div class="row"><label>Outline</label><input id="ch-outline" type="checkbox" /></div>

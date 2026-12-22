@@ -21,7 +21,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
-:is(#crosshair, #ch-demo) { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+:is(#crosshair, #ch-demo) { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: scaleX(var(--ch-stretch, 1)); }
 :is(#crosshair, #ch-demo) i { position: absolute; background: var(--ch-color); box-shadow: 0 0 0 var(--ch-outline) #000; }
 :is(#crosshair, #ch-demo) .l, :is(#crosshair, #ch-demo) .r { height: var(--ch-th); width: var(--ch-size); top: calc(var(--ch-th) / -2); }
 :is(#crosshair, #ch-demo) .l { right: var(--ch-gap); }
@@ -198,3 +198,7 @@ table.aimprof tr.k td { color: var(--muted); }
 .ac-hand > div { width: 64px; }
 .ac-bar { height: 62px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
 .ac-bar span { width: 26px; border-radius: 3px 3px 0 0; }
+/* Settings: import CS2 files */
+#cfg-drop { border: 1px dashed #5a6472; border-radius: 6px; padding: 12px; text-align: center; font-size: 13px; }
+#cfg-drop.over { border-color: #7dff9a; background: rgba(125, 255, 154, .08); }
+#cfg-result .ok { color: #7dff9a; }

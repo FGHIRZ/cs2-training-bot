@@ -5,6 +5,7 @@ import { showFullReport } from './fulldrill.js';
 import { BOT_PRESETS } from './config.js';
 import { MAPS, DUEL_MAPS } from './maps.js';
 import { cleanRoom } from './net/online.js';
+import { importFiles } from './cfgimport.js';
 import { loadProfile, saveProfile, clearProfile, profileHtml, onProfileChange } from './aimtest/profile.js';
 
 const $ = (id) => document.getElementById(id);
@@ -193,9 +194,10 @@ export function initMenu(game) {
   mapSel.value = s.map;
   mapSel.addEventListener('input', () => { s.map = mapSel.value; s.setup = 'random'; fillSetups(); game.saveSettings(); });
 
+  const shown = []; // puts the settings back in their controls (after an import)
   const bind = (id, key, obj = s, parse = v => v, prop = 'value', after) => {
-    const el = $(id);
-    el[prop] = obj[key];
+    const el = $(id), show = () => { el[prop] = obj[key]; };
+    show(); shown.push(show);
     el.addEventListener('input', () => { obj[key] = parse(el[prop]); game.saveSettings(); game.applySettings(); after?.(); });
   };
   bind('setup', 'setup');
@@ -223,10 +225,11 @@ export function initMenu(game) {
   $('lab-map').addEventListener('input', labSite); labSite();
   bind('weapon', 'weapon');
   bind('sens', 'sens', s, v => Math.max(0.01, parseFloat(v) || 1));
+  bind('pitchRatio', 'pitchRatio', s, v => parseFloat(v) || 1);
   bind('volume', 'volume', s, parseFloat);
   bind('showSpeed', 'showSpeed', s, v => v, 'checked');
   bind('keyLayout', 'keyLayout');
-  bind('stretch', 'stretch', s, v => v, 'checked', () => game.resize());
+  bind('stretch', 'stretch', s, v => v, 'value', () => game.resize());
   bind('showTracers', 'showTracers', s, v => v, 'checked');
   bind('showPattern', 'showPattern', s, v => v, 'checked');
   bind('ch-size', 'size', s.crosshair, parseFloat);
@@ -235,6 +238,21 @@ export function initMenu(game) {
   bind('ch-color', 'color', s.crosshair);
   bind('ch-dot', 'dot', s.crosshair, v => v, 'checked');
   bind('ch-outline', 'outline', s.crosshair, v => v, 'checked');
+
+  // import CS2 files: drop them anywhere on the page, or pick them in Settings
+  const runImport = async (files) => {
+    if (!files.length) return;
+    document.querySelector('[data-tab="settings"]')?.click();
+    const lines = await importFiles([...files], s);
+    game.saveSettings(); game.applySettings(); game.resize(); shown.forEach(f => f());
+    $('cfg-result').replaceChildren(...lines.map(l => { const d = document.createElement('div'); d.className = l.k; d.textContent = (l.k === 'ok' ? '✓ ' : '') + l.text; return d; }));
+  };
+  $('cfg-pick').addEventListener('click', () => $('cfg-file').click());
+  $('cfg-file').addEventListener('change', async (e) => { await runImport(e.target.files); e.target.value = ''; });
+  const hasFiles = (e) => e.dataTransfer?.types.includes('Files'), over = (on) => $('cfg-drop').classList.toggle('over', on);
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); over(true); } });
+  window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) over(false); });
+  window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); over(false); runImport(e.dataTransfer.files); });
 
   // duel bot skill sliders (menu)
   mountBotTuner($('bot-sliders'), $('botPreset'), 'bot', {

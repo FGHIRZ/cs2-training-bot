@@ -277,7 +277,8 @@ export const DEFAULT_SETTINGS = {
   specCustomB: { ...BOT_PRESETS.hard },
   bot: { ...BOT_PRESETS.medium },
   keyLayout: 'auto', // movement keys: 'auto' (by position: works on any keyboard), 'wasd' or 'zqsd' (by letter)
-  stretch: false, // 4:3 stretched: a 4:3 view (90° wide) drawn across the whole window, as on a stretched monitor
+  pitchRatio: 1, // up/down mouse speed relative to sideways (CS: m_pitch / m_yaw)
+  stretch: '', // stretched view: '' (off) | '4:3' | '5:4' | '16:10', drawn across the whole window (cfgimport.js STRETCH)
   showSpeed: true,
   showTracers: true,
   showPattern: true,
