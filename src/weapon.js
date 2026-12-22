@@ -206,7 +206,7 @@ export class WeaponState {
   // Fires one bullet. Returns {dp, dy} bullet offset from the view angles, in degrees, and the recoil part of it (punch).
   fire(now, body, view = null) {
     const d = this.def;
-    const inacc = this.noSpread ? 0 : this.inaccuracy(body, view); // noSpread: recoil only (Spray ladder)
+    const inacc = this.noSpread ? 0 : this.inaccuracy(body, view); // noSpread: recoil only (Burst control)
     // while the trigger is held, a shot belongs to its exact time in the cadence, not to the tick or frame handling it
     const late = now - this.nextFire, at = late > 0 && late < 0.04 ? this.nextFire : now;
     const punch = this.aimPunch.at(at);

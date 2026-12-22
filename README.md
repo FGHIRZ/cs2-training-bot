@@ -72,50 +72,58 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   kill it: within 0.6 s of a baited shot counts as a **punish**. Real bullets both ways.
 - **Spray transfer** (sets of 10): three targets 2–4 m apart (in a line, staggered or diagonal), 11–18 m away. ✓ =
   all three dead in one spray (no letting go of Mouse1). Shows time and bullets.
-- **Dodge & tap** (12–50 shots a set, Shots per set setting, default 20): a bot 8–15 m away dodges your crosshair: it reads where you aim a moment late (Easy
+- **Headshot the dodger** (12–50 shots a set, Shots per set setting, default 20): a bot 8–15 m away dodges your crosshair: it reads where you aim a moment late (Easy
   340 ms … Pro 130 ms), breaks away when you're on its head (or jukes toward you), mixes in forward / back, crouches
   and short stops. Easy moves at 55% speed and stops often; Pro runs and almost never stops. One bullet: headshot
   = ✓; a miss or a body hit = ✗; and you have 3, 4 or 6 s (Time to kill setting).
   It makes mistakes now and then (Easy 35% of its dodges … Pro 10%): it freezes for a moment next to your
   crosshair, or reacts late and runs on through it. The results show how many you caught.
-- **Dodge duel** (same set length): two big walls 7.5 m in front of you with an 8 m gap; the bot waits behind
-  one (random side, random wait) and peeks you through the gap. The clock starts when it shows. Then it also shoots back: when it's accurate (it stops to shoot or crouches)
-  and not before 0.15–1 s (by level), it taps your chest again and again (real damage). Unlimited bullets, but one shot a second (a headshot wins; misses and body hits
-  just cost you that second).
+- **Peek duel** (same set length): two big walls 7.5 m in front of you with an 8 m gap, and two boxes between them that
+  move every round (`duelSpot()`): the bot hides behind either wall or either side of a box, near or far (10–19 m), and
+  peeks after a random wait. It comes out with a quick ADAD (about 0.75 s, no shots), then dodges and shoots back: when
+  it's accurate (it stops to shoot or crouches), bursts of 2–4 at your neck, so the recoil climbs into your head (real
+  damage). Unlimited bullets, but one shot a second (a headshot wins; misses and body hits just cost you that second).
   A short tick plays the moment you become perfectly accurate: slow enough on the ground, and your spread and recoil
   recovered from your last tap.
 - **Full drill** (src/fulldrill.js; Length: Short 7 min, Normal about 14 min, Long 17 min; Start at A–F): six
   steps in a row, each ramping up.
-  **A** Counter-strafe tempo, free to move (40 → 85 BPM, peak held for the last quarter), silent: a ring
-  closes on your crosshair and meets the inner circle on each beat (green during the ±250 ms window). Stop and tap
-  once per beat (no target). STRAFE / ACCURATE lights, a speed bar and the verdict under the crosshair. Sounds only
-  judge: a loud rising chime for a good tap; a harsh buzz and a screen shake for a bad one (moving, early / late,
-  off the beat, two on one beat, no strafe to half speed since your last tap) or a beat with no tap.
-  **B** Survive a Medium bot tracking your head (bursts of 2–5 aimed at your neck, just below the head, so the recoil climbs into it; 0.35 s between bursts), with an alarm that beeps faster and higher as its crosshair closes in
-  (silent beyond 8 head-widths), inside the strafe lane (a sideways corridor: no circling it). A circle around the bot (60 units) shows where
-  to aim: a life's time only counts while your crosshair is inside it (green ring and timer = counting, red dashed
-  ring and "time paused" = not). You respawn when you die: longest life counts.
-  **C** Dodge & tap (you can't move, only aim), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
-  **D** Tempo kills: the ring's tempo (35 → 70 BPM) while an easy dodging bot dodges in front of you; your taps can
+  **A** Stop at the gap (`src/stopring.js`): a sphere (40 u) in the middle, inside a thick cylinder (95 u) that hides it except
+  through one gap, a channel you have to line up with. You're on a ring around it (360 u, 9 m away; you can't leave it). An arrow says which way to strafe; when
+  the gap faces you, stop and shoot the sphere through it. The bullet must really go through the gap, and you must be
+  stopped (under 34% of your run speed). Then the cylinder turns: the gap moves 28–60° left or right (175–380 u), or one time in four
+  only 9–13° (55–80 u) with an 8 u gap. It
+  narrows from 24 to 10 units wide over the step (about a head's width). No tempo, no limit on how you fire. The verdict shows
+  under the crosshair, your speed on the usual bar; a rising chime for a hit, a buzz and a screen shake for a bad shot (moving, blocked, missed).
+  **B** Shoot under fire: a Medium bot tracks your head (bursts of 2–5 aimed at your neck, 0.35 s between bursts), with
+  an alarm that beeps faster and higher as its crosshair closes in (silent beyond 8 head-widths), inside the strafe
+  lane (a sideways corridor: no circling it). You score by shooting inside the circle around it (45 units): a point per
+  bullet fired while stopped. The gun works as in a match: tap, burst or spray, no limit (and no reloads). Circle: green = shoot now,
+  yellow = on it but still moving, red dashes = off it. Dying puts you back to 0: best life counts.
+  **C** Headshot the dodger (you can't move, only aim), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
+  **D** Headshots on the beat: a ring closes on your crosshair and meets the inner circle on each beat (35 → 70 BPM, green during
+  the ±250 ms window): strafe, stop and tap on it, while an easy dodging bot dodges in front of you; your taps can
   headshot it. Only taps on tempo and accurate count: a headshot is a kill (chime), a body or arm hit half a
-  kill (two mid notes), an on-tempo miss a soft knock; off-tempo hits don't count (misses don't end the rep, 8 s per bot).
-  **E** Dodge duel (walls, peek, one shot every 0.6 s, accurate tick) from Easy to Hard, bot aim included.
-  **F** Spray ladder (below), always 2 minutes.
+  kill (two mid notes), an on-tempo miss a soft knock; off-tempo hits don't count. No time limit: a bot stays until
+  you hit it. Then the ring stops, and rests 1 s once the next bot is there before it closes again.
+  **E** Peek duel (above, one shot every 0.6 s, accurate tick, 4 s per bot), adaptive: it starts between Medium and Hard
+  and goes up 7% each time you win, down 5% each time you lose (0% Medium, 50% Hard, 100% Pro; bot aim included).
+  **F** Burst control (below), always 2 minutes.
   A time bar under the crosshair shows how long you have left for each bot in C and E.
-  Results per step in the menu, and a **feedback page** (`results.html`, linked from the menu): for any run, every
-  tap against the click (A, D) with what went wrong, each life (B), each bot with the success rate over time (C, D,
-  E); then your progress across runs (good taps, timing, longest / average life, kills, score, duels won), spaced by
+  Results per step in the menu, and a **feedback page** (`results.html`, linked from the menu): for any run, the time
+  each gap took (A), every tap against the click (D) with what went wrong, points of each life (B), the time each bot took (D), each bot with
+  the success rate over time (C, E); then your progress across runs (hits a minute, good taps, points, average life, kills,
+  duels won, bot level reached), spaced by
   date, with the change since your previous and first run, and a table of all runs. Each run (also one you quit
   midway: the steps you finished) is kept in the browser (last 100) and on disk in `research/demos/full/rNNN.json`
   (never overwritten); the page reads both (`GET /fullruns`, from this PC only), so clearing the browser loses nothing.
-- **Spray ladder** (`src/sprayladder.js`, also step F of the Full drill): sprays in the proportion you use them, each
+- **Burst control** (`src/sprayladder.js`, also step F of the Full drill): sprays in the proportion you use them, each
   extra bullet half as likely, from 2 bullets: 2 3 2 4 2 3 2 5… (`lengthAt()`: a new longest spray each time you've done twice as many,
   so about 8 bullets in a good run; 10 at most). Every bullet must land inside the lit ring (`RINGS`: 2–3 bullets 2.5 u,
   4–6 4 u, 7–10 6 u, 10 m away: too small to pass from 3 bullets on without following the recoil), then the target moves (at least 6°); a fail or letting go early retries on the
   same target, with no limit on tries. 2 minutes, score = sprays passed. The gun has no random spread here (`WeaponState.noSpread`), only recoil. The number to fire is written above the target. Bullets are marked
   green / red on the target and, numbered, in a zoomed view beside it; the sign says which way the misses went, and
   the Spray guide setting shows the path your crosshair must follow.
-- **Survive** (5–20 rounds a set): the reverse of Dodge & tap. A bot stands 11–19 m away and tracks your head with
+- **Dodge bullets** (5–20 rounds a set): the reverse of Headshot the dodger. A bot stands 11–19 m away and tracks your head with
   the difficulty's aim, shooting whenever it's on you (real damage; a headshot kills). You can't shoot: dodge (strafe,
   change direction, crouch, jump) for 4, 6 or 10 s. Every shot it fires is logged with what you were doing; the
   results show its hit rate for each (strafing at speed, just changed direction, slow, crouching, in the air), how you

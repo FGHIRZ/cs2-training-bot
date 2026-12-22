@@ -96,11 +96,14 @@ const drills = {
     [-1250, 0, 1226, -650, 224, 1274, W, 'peekWall'],
     [-222, 0, -1120, -218, 0.6, -880, 'mark'],
     [218, 0, -1120, 222, 0.6, -880, 'mark'],
-    // Dodge duel: two big walls 300 u in front of your start with an 8 m gap between them (x -160 / +160); the bot
+    // Peek duel: two big walls 300 u in front of your start with an 8 m gap between them (x -160 / +160); the bot
     // spawns behind one and peeks you through the gap. Built parked outside the arena; moved in by the drill.
     [-1268, 0, -4016, -160, 224, -3984, W, 'gapWallL'],
     [160, 0, -4016, 1268, 224, -3984, W, 'gapWallR'],
-    // Spray ladder (sprayladder.js): the wall behind its target, parked; moved to 400 u in front of your start
+    // and two boxes between them, moved somewhere else every round: more places it can come from
+    [-36, 0, -4224, 36, 110, -4176, W, 'duelBoxL'],
+    [-36, 0, -4324, 36, 110, -4276, W, 'duelBoxR'],
+    // Burst control (sprayladder.js): the wall behind its target, parked; moved to 400 u in front of your start
     [-400, 0, -4516, 400, 300, -4484, W, 'sprayWall'],
     // the lane's invisible walls (Counter-strafe drill), parked; inner faces at x ±220, z -1120 / -880
     [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneW'],

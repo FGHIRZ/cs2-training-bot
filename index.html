@@ -66,16 +66,16 @@
       </div>
       <h3 class="modes-h">Exercises</h3>
       <div class="modes">
-        <label class="mode"><input type="radio" name="mode" value="d-full" /><b>Full drill</b><span>6 steps, tempo to spray</span></label>
+        <label class="mode"><input type="radio" name="mode" value="d-full" /><b>Full drill</b><span>the 6-step warm-up</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-check" /><b>Aim check</b><span>track bots, find your weak spots</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-sens" /><b>Sensitivity finder</b><span>the sens you track best with</span></label>
-        <label class="mode"><input type="radio" name="mode" value="d-strafe" /><b>Counter-strafe</b><span>strafe, stop, tap</span></label>
+        <label class="mode"><input type="radio" name="mode" value="d-strafe" /><b>Counter-strafe</b><span>stop dead, first shot counts</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-peek" /><b>Jiggle peek</b><span>bait its shot, punish it</span></label>
-        <label class="mode"><input type="radio" name="mode" value="d-ladder" /><b>Spray ladder</b><span>short sprays often, long ones rarely</span></label>
+        <label class="mode"><input type="radio" name="mode" value="d-ladder" /><b>Burst control</b><span>2 to 10 bullets in the ring</span></label>
         <label class="mode"><input type="radio" name="mode" value="d-transfer" /><b>Spray transfer</b><span>3 kills, one spray</span></label>
-        <label class="mode"><input type="radio" name="mode" value="d-dodge" /><b>Dodge &amp; tap</b><span>one bullet, one headshot</span></label>
-        <label class="mode"><input type="radio" name="mode" value="d-duel" /><b>Dodge duel</b><span>it dodges and shoots back</span></label>
-        <label class="mode"><input type="radio" name="mode" value="d-evade" /><b>Survive</b><span>you dodge, it aims</span></label>
+        <label class="mode"><input type="radio" name="mode" value="d-dodge" /><b>Headshot the dodger</b><span>one bullet, it won't stay still</span></label>
+        <label class="mode"><input type="radio" name="mode" value="d-duel" /><b>Peek duel</b><span>it peeks, dodges, shoots back</span></label>
+        <label class="mode"><input type="radio" name="mode" value="d-evade" /><b>Dodge bullets</b><span>it aims, you only move</span></label>
         <label class="mode"><input type="radio" name="mode" value="spray" /><b>Spray lab</b><span>learn the recoil</span></label>
         <label class="mode"><input type="radio" name="mode" value="strafe" /><b>Moving dummies</b><span>free practice, shots graded</span></label>
         <label class="mode"><input type="radio" name="mode" value="aimtest" /><b>Aim test</b><span>make a bot that aims like you</span></label>
@@ -94,23 +94,25 @@
         <div data-when="d-check" id="aimcheck-report"></div>
         <p class="note desc" data-when="d-sens">About 6 minutes, movement locked, no shooting: track the bot's head like in the Aim check (walk strafes, run-stop-run, long ADAD, runs, crouch spam, jump strafes), but each trial secretly uses a different sensitivity (0.6× to 1.6× yours, then a second round around the best and yours again). Scores how much you stay within a head-width and how smoothly you follow (no catch-up bursts), takes out how hard each movement is and your warming up, and only suggests a change if it holds up when the data is resampled.</p>
         <div data-when="d-sens" id="senscal-report"></div>
-        <p class="note desc" data-when="d-strafe">Strafe A / D between the yellow lines: invisible walls stop you there (your bullets go through). Once you're at full speed a target pops up: stop and tap it within 1 s. Your first shot counts: it must be accurate (you've stopped) and hit. Sets of 20.</p>
-        <p class="note desc" data-when="d-peek">A bot holds the corner you come out of. Shoulder-peek or jiggle to make it shoot and miss, then peek right after its shot and kill it while it recovers. Real bullets both ways. Sets of 10.</p>
-        <p class="note desc" data-when="d-ladder">Train the bullets you use most: half the sprays are 2 bullets, a quarter 3, an eighth 4 and so on, as in a match, with a new longest spray now and then. The number above the target is how many to fire. Every bullet must land inside the lit ring (the small centre one for 2 and 3 bullets, bigger from 4 and from 7), then the target moves. Miss and you try again: the target only moves once you pass. Hold until the last bullet. No random spread here: only the recoil, so a miss is always your aim. 2 minutes: your score is how many sprays you passed. The dots show where to move your crosshair (turn them off in Settings → Spray guide).</p>
+        <p class="note desc" data-when="d-strafe">Trains stopping before you shoot. Strafe A / D between the yellow lines; once you're at full speed a target pops up. Stop and tap it within 1 s. Only your first shot counts: it must hit, and you must have stopped. Sets of 20.</p>
+        <p class="note desc" data-when="d-peek">Trains peeking against someone holding your corner. Show yourself for an instant so the bot shoots and misses, then peek again right after its shot and kill it. Its bullets do real damage. Sets of 10.</p>
+        <p class="note desc" data-when="d-ladder">Trains recoil control on the bullets you use most. The number above the target says how many to fire: half the time 2, a quarter 3, an eighth 4… Hold until the last bullet; all of them must land inside the lit ring (it's bigger for longer bursts). The target moves only once you pass, so try as often as you need. There's no random spread here: a miss is always your aim. 2 minutes; your score is the bursts you passed. The dots show where to move your crosshair (Settings → Spray guide).</p>
         <div data-when="d-ladder" id="ladder-report"></div>
-        <p class="note desc" data-when="d-transfer">Three targets close together. Kill all three in one spray: keep Mouse1 held and drag to the next one. Sets of 10.</p>
-        <p class="note desc" data-when="d-dodge">A bot dodges your crosshair: ADAD, forward and back, crouches, breaks away when you're on it, but sometimes freezes or dodges too late: punish that. One bullet: headshot it before the time runs out. A set of shots (Shots per set), then your results here: where your misses went and what it was doing when you shot.</p>
-        <p class="note desc" data-when="d-duel">Two big walls with a gap: the bot waits behind one, then peeks you from that side. Then it dodges and shoots back: whenever it's accurate (stopped or crouched to shoot, and not straight away) it taps your body again and again. Real damage. Dodge and track. Unlimited bullets, but only one shot a second: make each one count. A set of shots (Shots per set), then your results here.</p>
+        <p class="note desc" data-when="d-transfer">Trains moving your spray from one enemy to the next. Three targets stand close together: hold Mouse1 and kill all three without letting go. Sets of 10.</p>
+        <p class="note desc" data-when="d-dodge">Trains hitting a head that won't stay still. The bot dodges your crosshair (ADAD, back and forth, crouches) and sometimes makes a mistake: it freezes, or reacts too late. You get one bullet and a few seconds: only a headshot counts. It doesn't shoot back. The results show where your misses went and what the bot was doing.</p>
+        <p class="note desc" data-when="d-duel">Trains winning a peek against someone who fights back. The bot hides behind one of two walls or two boxes (the boxes move every round), comes out dodging, and fires short bursts at your neck and head. Keep moving, stop to shoot, and headshot it before it kills you or the time runs out. Unlimited bullets, but one shot a second.</p>
         <div data-when="d-dodge d-duel" id="dodge-report"></div>
-        <p class="note desc" data-when="d-evade">The reverse of Dodge &amp; tap: a bot stands and tracks your head, shooting whenever it's on you. You can't shoot. Dodge (strafe, change direction, crouch, jump) until the time runs out. Then your results here: which of your movements it hits and which it misses.</p>
+        <p class="note desc" data-when="d-evade">Trains your movement under fire. A bot stands still, follows your head and shoots whenever it's on you. You can't shoot back: strafe, change direction, crouch and jump until the time runs out. The results show which of your movements it hits and which it misses.</p>
         <div data-when="d-evade" id="evade-report"></div>
-        <div class="note desc" data-when="d-full">Six steps in a row, each getting harder as it goes:
-          <b>A</b> counter-strafe to a tempo (a ring closes on your crosshair: stop and tap when it meets the green circle; a chime for a good tap, a buzz and a shake for a bad one) ·
-          <b>B</b> survive a bot tracking your head (an alarm speeds up as it closes in) ·
-          <b>C</b> Dodge &amp; tap, from clumsy to sharp ·
-          <b>D</b> the same tempo, now killing an easy dodging bot with your taps ·
-          <b>E</b> Dodge duel, from easy to hard ·
-          <b>F</b> Spray ladder: short sprays often, long ones rarely, on a target that moves. Your results per step here at the end.</div>
+        <div class="note desc" data-when="d-full">Your full warm-up: six exercises in a row, about 14 minutes at normal length.
+          <div class="steps">
+            <div><b>A · Stop at the gap</b> Strafe around a hidden sphere to its one opening, stop, and shoot it. Then the opening moves.</div>
+            <div><b>B · Shoot under fire</b> A bot aims at your head. Dodge it, and stop to shoot inside its circle for points.</div>
+            <div><b>C · Headshot the dodger</b> You can't move. One bullet to headshot a bot that dodges better and better.</div>
+            <div><b>D · Headshots on the beat</b> Strafe, stop, and headshot a dodging bot each time a ring closes on your crosshair.</div>
+            <div><b>E · Peek duel</b> A bot peeks you from anywhere and shoots back. Headshot it first; it gets harder each time you win.</div>
+            <div><b>F · Burst control</b> Fire the number of bullets shown, all inside the lit ring. Mostly 2 to 4.</div>
+          </div></div>
         <div class="note" data-when="d-full"><a href="results.html" target="_blank" rel="noopener" style="color:#7fb2ff;font-weight:600">Open the feedback page ↗</a> charts of each run and your progress over time (runs are kept in this browser and on disk in research/demos/full).</div>
         <div data-when="d-full" id="full-report"></div>
         <p class="note desc" data-when="spec">Watch bots play. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> switch cameras, <kbd>B</kbd> tunes the bots live.</p>
@@ -129,7 +131,7 @@
           </select></div>
         <div class="row" data-when="d-dodge d-duel"><label>Time to kill</label><select id="drillTime"><option value="3">3 s</option><option value="4">4 s</option><option value="6">6 s</option></select></div>
         <div class="row" data-when="d-full"><label>Length</label><select id="fullLen"><option value="short">Short (1 min a step)</option><option value="normal">Normal (about 14 min)</option><option value="long">Long (3 min a step)</option></select></div>
-        <div class="row" data-when="d-full"><label>Start at</label><select id="fullStart"><option value="A">A · Tempo</option><option value="B">B · Survive</option><option value="C">C · Dodge &amp; tap</option><option value="D">D · Tempo kills</option><option value="E">E · Dodge duel</option><option value="F">F · Spray ladder</option></select></div>
+        <div class="row" data-when="d-full"><label>Start at</label><select id="fullStart"><option value="A">A · Stop at the gap</option><option value="B">B · Shoot under fire</option><option value="C">C · Headshot the dodger</option><option value="D">D · Headshots on the beat</option><option value="E">E · Peek duel</option><option value="F">F · Burst control</option></select></div>
         <div class="row" data-when="d-evade"><label>Time to survive</label><select id="surviveTime"><option value="4">4 s</option><option value="6">6 s</option><option value="10">10 s</option></select></div>
         <div class="row" data-when="d-evade"><label>Rounds per set</label><select id="evadeReps"><option value="5">5</option><option value="10">10</option><option value="20">20</option></select></div>
         <div class="row" data-when="d-dodge d-duel"><label>Shots per set</label><select id="drillReps"><option value="12">12</option><option value="20">20</option><option value="30">30</option><option value="50">50</option></select></div>

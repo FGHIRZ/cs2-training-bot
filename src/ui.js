@@ -180,7 +180,7 @@ export function initMenu(game) {
     $('specA-label').textContent = aim ? 'Shooter (AK-47)' : site ? 'CTs (blue, M4A4)' : 'Blue bot (M4A4)';
     $('specB-label').textContent = site ? 'Ts (orange, AK-47)' : 'Orange bot (AK-47)';
     $('mode-title').textContent = { duel: 'Duel', bomb: 'Bomb site', spray: 'Spray lab', strafe: 'Moving dummies', spec: 'Spectate', online: 'Online', aimtest: 'Aim test',
-      'd-check': 'Aim check', 'd-sens': 'Sensitivity finder', 'd-strafe': 'Counter-strafe', 'd-peek': 'Jiggle & shoulder peek', 'd-transfer': 'Spray transfer', 'd-ladder': 'Spray ladder', 'd-dodge': 'Dodge & tap', 'd-duel': 'Dodge duel', 'd-evade': 'Survive', 'd-full': 'Full drill' }[s.mode] || 'Duel';
+      'd-check': 'Aim check', 'd-sens': 'Sensitivity finder', 'd-strafe': 'Counter-strafe', 'd-peek': 'Jiggle peek', 'd-transfer': 'Spray transfer', 'd-ladder': 'Burst control', 'd-dodge': 'Headshot the dodger', 'd-duel': 'Peek duel', 'd-evade': 'Dodge bullets', 'd-full': 'Full drill' }[s.mode] || 'Duel';
   };
 
   const mapSel = $('map'), setupSel = $('setup');

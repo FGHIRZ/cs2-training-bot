@@ -237,8 +237,8 @@ export const DEFAULT_SETTINGS = {
   bombEnemies: 1, // 1-3 bots
   drillTime: 4, // Exercises, dodge drills: seconds to land the headshot
   drillReps: 20, // Exercises, dodge drills: shots in a set (then the results)
-  surviveTime: 6, // Exercises, Survive: seconds to stay alive
-  evadeReps: 10, // Exercises, Survive: rounds in a set (then the results)
+  surviveTime: 6, // Exercises, Dodge bullets: seconds to stay alive
+  evadeReps: 10, // Exercises, Dodge bullets: rounds in a set (then the results)
   fullLen: 'normal', // Exercises, Full drill: short (1 min a step) / normal (about 14 min) / long (3 min a step)
   fullStart: 'A', // Exercises, Full drill: the step to start at
   recordDemos: true, // duel: save every round as a demo (demo.js, research/demos/)

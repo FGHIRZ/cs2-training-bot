@@ -8,14 +8,15 @@
 //             jiggle peek (it shoots and misses), then peek again right after its shot and kill it while it
 //             recovers. Real bullets both ways; you get hurt.
 //   transfer  Spray transfer. Three targets close together: kill all three in one spray (no letting go).
-//   dodge     Dodge & tap. A bot dodges your crosshair (ADAD, forward / back, crouch, juking away from where you
+//   dodge     Headshot the dodger. A bot dodges your crosshair (ADAD, forward / back, crouch, juking away from where you
 //             aim, reacting to your crosshair with a delay set by the difficulty). One bullet: a headshot or
 //             nothing. Timed.
-//   evade     Survive. The reverse: a bot stands and tracks your head, shooting whenever it's on you (its aim and
+//   evade     Dodge bullets. The reverse: a bot stands and tracks your head, shooting whenever it's on you (its aim and
 //             timing are the difficulty's). You can't shoot; dodge until the time runs out. Every one of its shots
 //             is logged with what you were doing (strafing, just changed direction, slow, crouched, in the air).
-//   duel      Dodge duel. The same, but it also shoots back: it taps your chest over and over while it's accurate
-//             (it stops or crouches to shoot), not before a short while. Dodge and track at the same time.
+//   duel      Peek duel. The same, but it also shoots back. It comes out from behind one of two walls or two boxes
+//             (the boxes move every round), does a quick ADAD, then fires short bursts at your neck whenever it's
+//             accurate (it stops or crouches to shoot): the recoil climbs into your head. Dodge and track at once.
 import * as THREE from './three.js';
 import { Bot } from './bot/index.js';
 import { BOT_PRESETS } from './config.js';
@@ -24,12 +25,12 @@ import { counterStrafe } from './bot/movement.js';
 import { moveBox } from './maps.js';
 
 export const DRILL_INFO = {
-  strafe: { name: 'Counter-strafe', reps: 20, help: 'Strafe A / D between the yellow lines (they block you). When a target pops up, stop and tap it: your first shot counts.' },
-  peek: { name: 'Jiggle & shoulder peek', reps: 10, help: 'A bot holds your corner. Shoulder-peek or jiggle to make it shoot (and miss), then peek right after its shot and kill it.' },
-  transfer: { name: 'Spray transfer', reps: 10, help: 'Kill all three in one spray: hold Mouse1 and drag to the next one.' },
-  dodge: { name: 'Dodge & tap', reps: 12, help: 'It dodges your crosshair. One bullet: headshot it before the time runs out.' },
-  evade: { name: 'Survive', reps: 10, help: 'It aims at your head and shoots whenever it is on you. Dodge it (strafe, change direction, crouch, jump) until the time runs out. You can\'t shoot.' },
-  duel: { name: 'Dodge duel', reps: 12, help: 'It peeks you from behind a wall, then dodges and shoots your body whenever it is accurate. Headshot it first: one shot a second, unlimited bullets.' },
+  strafe: { name: 'Counter-strafe', reps: 20, help: 'Strafe A / D between the yellow lines. When a target pops up, stop and tap it: only your first shot counts.' },
+  peek: { name: 'Jiggle peek', reps: 10, help: 'A bot holds your corner. Show yourself for an instant so it shoots and misses, then peek right after its shot and kill it.' },
+  transfer: { name: 'Spray transfer', reps: 10, help: 'Hold Mouse1 and kill all three without letting go.' },
+  dodge: { name: 'Headshot the dodger', reps: 12, help: 'It dodges your crosshair. One bullet: headshot it before the time runs out.' },
+  evade: { name: 'Dodge bullets', reps: 10, help: 'It follows your head and shoots whenever it is on you. You can\'t shoot: strafe, change direction, crouch and jump until the time runs out.' },
+  duel: { name: 'Peek duel', reps: 12, help: 'It comes out from behind a wall or a box, dodges and shoots at your head. Headshot it first: unlimited bullets, one shot a second.' },
 };
 
 const START = [0, -1000];
@@ -62,6 +63,7 @@ function saveBest(all) { try { localStorage.setItem('drillBest', JSON.stringify(
 export function setWalls(g, { lane = false, gap = false } = {}) {
   moveBox(g.mapGroup, 'gapWallL', ...(gap ? [-714, -700] : [-714, -4000]));
   moveBox(g.mapGroup, 'gapWallR', ...(gap ? [714, -700] : [714, -4000]));
+  if (!gap) { moveBox(g.mapGroup, 'duelBoxL', 0, -4200); moveBox(g.mapGroup, 'duelBoxR', 0, -4300); } // placed by duelSpot
   moveBox(g.mapGroup, 'laneW', ...(lane ? [-224, -1000] : [1200, 1200]));
   moveBox(g.mapGroup, 'laneE', ...(lane ? [224, -1000] : [1200, 1200]));
   moveBox(g.mapGroup, 'laneS', ...(lane ? [0, -1124] : [1200, 1200]));
@@ -95,8 +97,8 @@ export class Drill {
     if (kind === 'dodge' || kind === 'duel') {
       const b = this.mk(0xd9822b, kind === 'dodge');
       b.drillMove = (bot, now) => this.dodgeMove(bot, now);
-      // duel: it aims at your chest and taps it again and again while it's accurate (stopped or crouched to shoot)
-      if (kind === 'duel') b.lab = { intent: 'body', forcePart: 'chest', fire: { len: 1, pause: 0.1 } };
+      // duel: short bursts at your neck while it's accurate (stopped or crouched to shoot); the recoil climbs into the head
+      if (kind === 'duel') b.lab = { intent: 'head', forcePart: 'neck', fire: { len: [2, 4], pause: 0.12 } };
     }
     const p = g.player;
     if (kind === 'peek') p.spawn(...COVER, 150); else p.spawn(...START, 180);
@@ -194,12 +196,14 @@ export class Drill {
       const r = this.rep = { t0: now, limit: this.opts.limit ?? (+this.game.settings.drillTime || 4), ticks: 0, on: 0, firstOn: null, lastFlip: -9, latSign: 0, prev: [], mistakes: [] };
       // duel: unlimited bullets, but one shot a second (onShot holds the trigger back)
       if (this.kind === 'duel') {
-        // behind the left or right wall, out of sight; after a random wait it runs out into the gap, pre-aimed at you.
-        // The clock (and its fire delay) start when it shows
-        const side = Math.random() < 0.5 ? -1 : 1, z = START[1] + rnd(470, 580), x = side * rnd(330, 430);
-        b.spawn(x, z, 'hold', { lookAt: p.eyePos() }); b.helmet = true;
+        // out of sight behind one of the walls or boxes; after a random wait it runs out, pre-aimed at you. The moment it
+        // shows it does a quick ADAD (intro: [direction, seconds]), so it's hard to hit on the peek. The clock starts there
+        const s = this.duelSpot(), o = s.out;
+        const intro = [[o, rnd(0.2, 0.28)], [-o, rnd(0.14, 0.2)], [o, rnd(0.17, 0.25)], [-o, rnd(0.13, 0.2)]];
+        b.spawn(s.x, s.z, 'hold', { lookAt: p.eyePos() }); b.helmet = true;
         b.preaimOff = { y: 0, p: 0 };
-        b.dz = { c: [rnd(-60, 60), z], until: Infinity, lat: -side, fwd: 0, crouchUntil: 0, stop: true, dodged: false, lastLat: -side, peekAt: now + rnd(0.4, 1.6), side };
+        b.dz = { c: s.c, until: Infinity, lat: 0, fwd: 0, crouchUntil: 0, stop: true, dodged: false, lastLat: 1, peekAt: now + rnd(0.4, 1.6), out: o, intro };
+        r.from = s.from;
         b.holdFireUntil = Infinity;
         r.hidden = true;
       } else {
@@ -209,6 +213,31 @@ export class Drill {
         b.dz = { c: [x, z], until: now + rnd(0.1, 0.35), lat: Math.random() < 0.5 ? -1 : 1, fwd: 0, crouchUntil: 0, stop: false, dodged: false, lastLat: 1 };
       }
     }
+  }
+
+  // duel: a new layout and where the bot hides in it. Two boxes go somewhere between the walls (one left, one right);
+  // it can be behind either wall or either side of a box, near or far. Returns its spot, the way out (world x) and the
+  // centre of the area it dodges in. 0.53: how wide you see through the gap, per unit of distance
+  duelSpot() {
+    const box = {};
+    do for (const [k, s] of [['L', -1], ['R', 1]]) {
+      const D = rnd(430, 720); box[k] = { x: s * rnd(0.18, 0.55) * 0.53 * D, z: START[1] + D, D };
+    } while (box.R.x - box.L.x < 130);
+    const spots = [];
+    for (const s of [-1, 1]) {
+      const D = rnd(420, 760);
+      spots.push({ from: 'wall', x: s * (0.53 * D + rnd(60, 140)), z: START[1] + D, out: -s, c: [s * 60 + rnd(-60, 60), START[1] + D] });
+    }
+    for (const k of ['L', 'R']) {
+      const b = box[k], other = box[k === 'L' ? 'R' : 'L'];
+      moveBox(this.game.mapGroup, 'duelBox' + k, b.x, b.z);
+      for (const out of [-1, 1]) {
+        const gap = (other.x - b.x) * out;
+        if (gap > 0 && gap < 190 && Math.abs(other.z - b.z) < 90) continue; // the other box is in the way
+        spots.push({ from: 'box', x: b.x * (b.D + 50) / b.D, z: b.z + rnd(44, 60), out, c: [b.x + out * 110, b.z + 20] });
+      }
+    }
+    return spots[Math.floor(Math.random() * spots.length)];
   }
 
   fillMag() {
@@ -343,8 +372,9 @@ export class Drill {
     if (r.hidden) {
       // duel: it's behind its wall. The rep starts when you can see its head
       if (!this.game.world.los(p.eyePos(), b.headPos())) return;
-      r.hidden = false; r.t0 = now; r.peekSide = b.dz.side;
-      b.holdFireUntil = now + this.lvl.fireDelay + rnd(0, 0.2);
+      r.hidden = false; r.t0 = now;
+      const adad = b.dz.intro.reduce((a, l) => a + l[1], 0); // no shot during its opening ADAD
+      b.holdFireUntil = now + Math.max(adad, this.lvl.fireDelay) + rnd(0, 0.2);
     }
     // duel: a short tick the moment you become accurate (slow enough on the ground for a perfect first bullet)
     if (this.kind === 'duel') {
@@ -373,7 +403,7 @@ export class Drill {
   }
   repStats() { const r = this.rep; return { on: r.ticks ? r.on / r.ticks : 0, firstOn: r.firstOn, mistakes: r.mistakes?.length || 0 }; }
 
-  // end of a Dodge & tap / Dodge duel set: save it, show the results in the menu
+  // end of a Headshot the dodger / Peek duel set: save it, show the results in the menu
   endSet() {
     const g = this.game, set = this.set;
     this.phase = 'done';
@@ -405,10 +435,14 @@ export class Drill {
     if (!d || this.phase !== 'live') return { wx: 0, wz: 0, speed: 0 };
     if (d.punish && d.peekAt != null) d.peekAt = null;
     if (d.peekAt != null) {
-      // duel: wait behind the wall, then run out into the gap; once it shows, a full-speed leg on into the gap
+      // duel: wait behind its wall or box, then run out; once it shows, the opening ADAD
       if (now < d.peekAt) return { wx: 0, wz: 0, speed: 0 };
-      if (this.rep?.hidden) return { wx: -d.side, wz: 0, speed: bot.weapon.def.maxSpeed };
-      d.peekAt = null; d.stop = false; d.until = now + rnd(...L.leg) + 0.15;
+      if (this.rep?.hidden) return { wx: d.out, wz: 0, speed: bot.weapon.def.maxSpeed };
+      d.peekAt = null; d.stop = false; d.until = now; d.legEnd = now + d.intro[0][1];
+    }
+    if (d.intro?.length) {
+      if (now >= d.legEnd) { d.intro.shift(); if (d.intro.length) d.legEnd = now + d.intro[0][1]; }
+      if (d.intro.length) return { wx: d.intro[0][0], wz: 0, speed: bot.weapon.def.maxSpeed * L.speed, walk: false };
     }
     const s = this.sampleAt(now - L.react);
     const eye = p.eyePos(), head = bot.headPos(), a = anglesTo(eye, head);
@@ -451,6 +485,17 @@ export class Drill {
     // stay in its area: 230 units each side, 140 nearer / further
     if (lat > 230) d.lat = -1; else if (lat < -230) d.lat = 1;
     if (dep > 140) d.fwd = -1; else if (dep < -140) d.fwd = 1;
+    if (this.kind === 'duel') {
+      // a box or wall in its way: turn around. Lost from your sight behind one: come back out, whichever side is open
+      if (d.stop || b.speed2d > 60) d.freeAt = now;
+      if (now - (d.freeAt ?? now) > 0.15) { d.lat = -d.lat || 1; d.fwd = 0; d.until = now + 0.3; d.freeAt = now; }
+      const W = this.game.world;
+      if (W.los(eye, head)) d.lostAt = null;
+      else if ((d.lostAt ??= now) + 0.15 < now) {
+        const open = [-1, 1].find(s => [60, 120].some(k => W.los(eye, head.clone().add(new THREE.Vector3(s * k * Rx, 0, s * k * Rz)))));
+        if (open) { d.lat = open; d.fwd = 0; d.stop = false; d.until = now + 0.2; }
+      }
+    }
     if (d.lat) d.lastLat = d.lat;
     const crouch = now < d.crouchUntil;
     if (d.stop) return { ...counterStrafe(bot), crouch, walk: false };
@@ -508,7 +553,7 @@ export class Drill {
       const b = this.bots[0];
       if (b.dz) {
         const d = b.dz; d.punish = true; d.opened = false;
-        if (r.hidden) { d.peekAt = null; d.stop = false; d.lat = -d.side; d.until = now + 0.7; } // shot before its peek: it comes out
+        if (r.hidden) { d.peekAt = null; d.stop = false; d.until = now + 0.7; } // shot before its peek: it comes out
       }
       b.holdFireUntil = Math.min(b.holdFireUntil ?? now, now + 0.15);
       r.hidden = false;
@@ -572,12 +617,12 @@ export class Drill {
       else if (this.kind === 'transfer') live = `Kills <b>${r.kills} / 3</b> · bullets ${r.shots}${r.sprays > 1 ? ' · <span class="no">you let go</span>' : ''}`;
       else if (this.kind === 'evade') {
         const left = Math.max(0, r.limit - (now - r.t0)), w = Math.round(120 * left / r.limit), hits = r.shots.filter(x => x.part).length;
-        live = `Survive · <span style="display:inline-block;width:120px;height:8px;background:#333;vertical-align:middle"><span style="display:block;height:8px;width:${w}px;background:#7dff9a"></span></span> ${left.toFixed(1)} s · its shots ${r.shots.length} · hits on you ${hits} · health ${Math.max(0, Math.ceil(g.player.health))}`;
+        live = `Stay alive · <span style="display:inline-block;width:120px;height:8px;background:#333;vertical-align:middle"><span style="display:block;height:8px;width:${w}px;background:#7dff9a"></span></span> ${left.toFixed(1)} s · its shots ${r.shots.length} · hits on you ${hits} · health ${Math.max(0, Math.ceil(g.player.health))}`;
       }
       else if (this.kind === 'peek') live = `Baited shots <b>${r.baits}</b> · health ${Math.max(0, Math.ceil(g.player.health))}`;
       else if (r.missedAt != null) live = '<span class="no"><b>Out of bullets.</b> It\'s coming for you.</span>';
       else if (this.kind === 'duel' && !r.hidden && g.player.weapon.nextFire > now) live = `<b>Next shot in ${(g.player.weapon.nextFire - now).toFixed(1)} s</b>${r.lastMiss ? ` · <span class="no">${r.lastMiss}</span>` : ''}`;
-      else if (r.hidden) live = 'It\'s behind a wall: get ready for its peek…';
+      else if (r.hidden) live = 'It\'s hiding: get ready for its peek…';
       else {
         const left = Math.max(0, r.limit - (now - r.t0)), w = Math.round(120 * left / r.limit);
         live = `One bullet · <span style="display:inline-block;width:120px;height:8px;background:#333;vertical-align:middle"><span style="display:block;height:8px;width:${w}px;background:${left < 1 ? '#ff6b6b' : '#7fb2ff'}"></span></span> ${left.toFixed(1)} s`;
@@ -596,9 +641,9 @@ export class Drill {
   }
 }
 
-// ---------------------------------------------------------------- Dodge & tap / Dodge duel results (menu)
+// ---------------------------------------------------------------- Headshot the dodger / Peek duel results (menu)
 const DODGE_VERSION = 1;
-const DUEL_FIRE_GAP = 1.0;   // Dodge duel: one shot a second, unlimited bullets
+const DUEL_FIRE_GAP = 1.0;   // Peek duel: one shot a second, unlimited bullets
 // every bullet of the set: the misses before the last one (rep.prev), then the rep's last shot
 const shotsOf = (set) => set.flatMap(r => [...(r.prev || []), ...(r.t == null ? [] : [r])]);
 function loadDodge() { try { const h = JSON.parse(localStorage.getItem('dodgeHist') || '{}'); return h && typeof h === 'object' ? h : {}; } catch { return {}; } }
@@ -701,7 +746,7 @@ export function showDodgeReport(kind) {
     ${cmp}</div>`;
 }
 
-// ---------------------------------------------------------------- Survive results (menu)
+// ---------------------------------------------------------------- Dodge bullets results (menu)
 const YOU = [
   ['strafe', 'strafing at speed'],
   ['turn', 'just changed direction (< 0.2 s)'],

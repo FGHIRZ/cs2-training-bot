@@ -1,4 +1,4 @@
-// Spray ladder (Exercises, and step F of the Full drill): learn the spray, the bullets you use most the most.
+// Burst control (Exercises, and step F of the Full drill): learn the spray, the bullets you use most the most.
 //
 // In a match each extra bullet of a spray is about half as likely as the one before, so the sprays come in that
 // proportion (lengthAt), from 2 bullets (1 isn't a spray): 2 3 2 4 2 3 2 5… Half are 2, a quarter 3; a new longest
@@ -62,7 +62,7 @@ export class SprayLadder {
     this.placeTarget(); g.lockMove = true; g.player.spawn(...START, 180);
     this.def = g.player.weapons[g.player.primary].def;
     this.gap(delay);
-    if (!this.opts.inFull) g.setCenter('Spray ladder', 'Mostly 2 or 3 bullets, longer sprays less and less often. Every bullet inside the lit ring, then the target moves. 2 minutes.');
+    if (!this.opts.inFull) g.setCenter('Burst control', 'Mostly 2 or 3 bullets, longer bursts less and less often. Every bullet inside the lit ring, then the target moves. 2 minutes.');
   }
   // between two sprays: no shooting (frozen), the marks stay up
   gap(secs) { this.phase = 'gap'; this.until = this.game.now + secs; this.game.frozen = true; }
@@ -185,7 +185,7 @@ export class SprayLadder {
     const r = this.result(), hist = loadLadder(), before = Math.max(0, ...hist.filter(x => x.weapon === r.weapon && x.passed != null).map(x => x.passed));
     hist.unshift({ date: new Date().toISOString(), sens: g.settings.sens, ...r }); hist.length = Math.min(hist.length, 50);
     try { localStorage.setItem('ladderHist', JSON.stringify(hist)); } catch { /* private mode */ }
-    g.setCenter(`${r.passed} sprays passed`, `Longest: ${r.reached} bullets. ${r.passed > before && before ? `New best (was ${before}). ` : ''}Your results are in the menu (Esc). Play to go again.`, '#7dff9a');
+    g.setCenter(`${r.passed} bursts passed`, `Longest: ${r.reached} bullets. ${r.passed > before && before ? `New best (was ${before}). ` : ''}Your results are in the menu (Esc). Play to go again.`, '#7dff9a');
     showLadderReport();
     if (!g.headless && document.pointerLockElement) document.exitPointerLock();
   }
@@ -299,14 +299,14 @@ export class SprayLadder {
   hud() {
     this.drawSign();
     const l = Math.ceil(this.left());
-    return { score: 'Spray ladder', timer: this.phase === 'done' ? '' : `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')} left`, drill: `<h4>Spray ladder</h4><div>${this.line()}</div><div class="k" style="margin-top:4px">Every bullet inside the lit (yellow) ring: bigger for longer sprays. Hold to the last bullet. Dots: where to move your crosshair (Settings → Spray guide).</div>` };
+    return { score: 'Burst control', timer: this.phase === 'done' ? '' : `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')} left`, drill: `<h4>Burst control</h4><div>${this.line()}</div><div class="k" style="margin-top:4px">Every bullet inside the lit (yellow) ring: bigger for longer bursts. Hold to the last bullet. Dots: where to move your crosshair (Settings → Spray guide).</div>` };
   }
 }
 
 function loadLadder() { try { return JSON.parse(localStorage.getItem('ladderHist') || '[]'); } catch { return []; } }
 const NAMES = { rifle: 'AK-47', rifle2: 'M4A4' };
 export function ladderLine(r) {
-  if (r.passed == null) return `<b>${r.reached} / ${r.mag}</b> bullets (older version) · ${r.tries} sprays, ${r.fails} failed`;
+  if (r.passed == null) return `<b>${r.reached} / ${r.mag}</b> bullets (older version) · ${r.tries} bursts, ${r.fails} failed`;
   const by = Object.entries(r.by).map(([n, [ok, all]]) => `${n}: ${ok}/${all}`).join(' · ');
   return `<b>${r.passed}</b> passed, ${r.fails} failed · longest <b>${r.reached}</b><br><span class="k">by bullets: ${by}</span>`;
 }
@@ -315,5 +315,5 @@ export function showLadderReport() {
   const h = loadLadder().filter(x => x.passed != null); // older runs: another exercise
   if (!h.length) { el.innerHTML = '<p class="note">No results yet. Press Play: 2 minutes.</p>'; return; }
   const best = Object.entries(NAMES).map(([id, name]) => { const q = h.filter(x => x.weapon === id); return q.length ? `${name} <b>${Math.max(...q.map(x => x.passed))}</b>` : ''; }).filter(Boolean).join(' · ');
-  el.innerHTML = `<div class="ac-report"><div>Best: ${best} sprays passed</div><table class="ac-t" style="margin-top:6px">${h.slice(0, 8).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${NAMES[x.weapon] || ''}</td><td>${ladderLine(x)}</td></tr>`).join('')}</table></div>`;
+  el.innerHTML = `<div class="ac-report"><div>Best: ${best} bursts passed</div><table class="ac-t" style="margin-top:6px">${h.slice(0, 8).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${NAMES[x.weapon] || ''}</td><td>${ladderLine(x)}</td></tr>`).join('')}</table></div>`;
 }
