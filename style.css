@@ -77,7 +77,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #weapon-name { font: 600 14px Barlow, "Segoe UI", sans-serif; color: var(--muted); margin-right: 6px; }
 #reserve { font-size: 16px; color: var(--muted); }
 
-#drill { position: absolute; right: 16px; top: 110px; width: 290px; background: rgba(16, 18, 38, .82); padding: 12px 16px 13px; border-radius: 12px; border-top: 3px solid var(--room); font-size: 14.5px; line-height: 1.5; }
+#side { position: absolute; right: 16px; top: 64px; width: 260px; display: flex; flex-direction: column; gap: 10px; }
+#drill { background: rgba(16, 18, 38, .82); padding: 12px 16px 13px; border-radius: 12px; border-top: 3px solid var(--room); font-size: 14.5px; line-height: 1.5; }
 #drill .live { margin-top: 8px; }
 #drill:empty { display: none; }
 #drill h4 { margin: 0 0 2px; font: 700 21px/1.2 var(--head); color: #fff; }
@@ -87,6 +88,31 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #drill table.spec td { padding: 1px 4px 1px 0; }
 #pattern { position: absolute; left: 16px; top: 120px; background: rgba(0, 0, 0, .45); border-radius: 4px; display: none; }
 #pattern.show { display: block; }
+
+/* ---------- score, combo and effects (score.js) ---------- */
+#scorebox { display: none; background: rgba(16, 18, 38, .88); border-radius: 12px; padding: 10px 16px 13px; --combo: #8f97c4; }
+#scorebox.on { display: block; }
+#scorebox.s1 { --combo: #6fd3ff; } #scorebox.s2 { --combo: #7dffb0; } #scorebox.s3 { --combo: #ffd257; } #scorebox.s4 { --combo: #ff7ad1; }
+.sb-l { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; color: #aab0d6; }
+.sb-n { font: 700 50px/1 var(--head); font-variant-numeric: tabular-nums; }
+.sb-c { margin-top: 6px; } .sb-c b { font: 700 20px/1.2 var(--head); color: var(--combo); }
+.sb-bar { display: block; height: 7px; margin-top: 4px; border-radius: 4px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+.sb-bar i { display: block; height: 100%; border-radius: 4px; background: var(--combo); }
+#pops { position: absolute; inset: 0; overflow: hidden; }
+.pop { position: absolute; text-align: center; white-space: nowrap; font: 700 26px/1 var(--head); color: #fff; -webkit-text-stroke: 5px #14162e; paint-order: stroke fill; }
+.pop small { display: block; font-size: .72em; }
+.pop.lx { font-size: 19px; } .pop.l1 { font-size: 32px; color: #9ff0ff; } .pop.l2 { font-size: 40px; color: #8dffb4; }
+.pop.l3 { font-size: 52px; color: #ffd257; } .pop.l4 { font-size: 72px; color: #ffd257; }
+.pop.l4 small { color: #ff7ad1; }
+.pop.combo { font-size: 38px; color: #ff9adf; }
+#pops > i { position: absolute; }
+#pops .spark { width: 7px; height: 7px; border-radius: 50%; background: #fff3b8; }
+#pops .coin { width: 17px; height: 17px; border-radius: 50%; background: #ffc93c; border: 3px solid #d98e12; }
+#pops .gold { inset: 0; box-shadow: inset 0 0 130px 30px rgba(255, 205, 70, .8); }
+#punish { position: absolute; inset: 0; opacity: 0; background: rgba(225, 10, 25, .5); box-shadow: inset 0 0 200px 60px rgba(170, 0, 10, .9); }
+#punish div { position: absolute; left: 0; right: 0; top: 31%; text-align: center; -webkit-text-stroke: 7px #3a0008; paint-order: stroke fill; }
+#punish b { display: block; font: 700 58px/1.05 var(--head); } #punish span { font: 700 40px/1.1 var(--head); color: #ffb3b3; }
+#bot-name { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 5; font: 700 19px/1 var(--head); color: #fff; -webkit-text-stroke: 4px #14162e; paint-order: stroke fill; }
 
 #stats-overlay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); padding: 18px 22px; min-width: 420px; border-radius: 6px; }
 
@@ -219,7 +245,7 @@ table.aimprof tr.k td { color: var(--muted); }
 #cfg-drop.over { border-color: #7dff9a; background: rgba(125, 255, 154, .08); }
 #cfg-result .ok { color: #7dff9a; }
 /* the briefing window (brief.js): before each exercise */
-body.briefing #hud > :not(#brief), body.briefing :is(#ladder-sign, #ladder-zoom) { display: none !important; }
+body.briefing #hud > :not(#brief, #side), body.briefing #drill, body.briefing :is(#ladder-sign, #ladder-zoom) { display: none !important; }
 body:has(#menu:not(.hidden)) #brief { display: none; }
 #hud:has(#brief.count) :is(#top, #drill, #center, #speedo) { visibility: hidden; }
 #brief { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }

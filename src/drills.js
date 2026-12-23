@@ -74,7 +74,7 @@ export function setWalls(g, { lane = false, gap = false } = {}) {
 
 export class Drill {
   // opts (the Full drill, fulldrill.js): reps (Infinity: no end of set), limit (s per rep), level() / params() /
-  // levelName() (difficulty ramps), multi (dodge: misses don't end the rep), lane / gap (walls), quiet, startGap
+  // levelName() (difficulty ramps), stay (dodge: you keep your place from bot to bot), multi (dodge: misses don't end the rep), lane / gap (walls), quiet, startGap
   constructor(game, kind, opts = {}) {
     this.game = game; this.kind = kind; this.info = DRILL_INFO[kind]; this.opts = opts;
     this.reps = opts.reps ?? (kind === 'dodge' || kind === 'duel' ? Math.max(5, +game.settings.drillReps || 20) : kind === 'evade' ? Math.max(3, +game.settings.evadeReps || 10) : this.info.reps);
@@ -191,10 +191,10 @@ export class Drill {
       b.holdFireUntil = now + 0.8; // a moment to get moving
       this.rep = { t0: now, limit: this.opts.limit ?? (+this.game.settings.surviveTime || 6), shots: [], lastFlip: -9, latSign: 0, moves: {} };
     } else {
-      p.spawn(...START, 180);
+      if (!this.opts.stay) p.spawn(...START, 180);
       const L = this.lvl = this.level(), b = this.bots[0];
       b.p = { ...P, counterStrafe: true }; // it only shoots when accurate, whatever the level
-      this.fillMag();
+      if (!this.opts.stay) this.fillMag();
       const r = this.rep = { t0: now, limit: this.opts.limit ?? (+this.game.settings.drillTime || 4), ticks: 0, on: 0, firstOn: null, lastFlip: -9, latSign: 0, prev: [], mistakes: [] };
       // duel: unlimited bullets, but one shot a second (onShot holds the trigger back)
       if (this.kind === 'duel') {
@@ -209,12 +209,23 @@ export class Drill {
         b.holdFireUntil = Infinity;
         r.hidden = true;
       } else {
-        const d = rnd(330, 600), x = START[0] + rnd(-200, 200), z = START[1] + d;
+        const d = rnd(330, 600), [x, z] = this.opts.stay ? this.ahead() : [START[0] + rnd(-200, 200), START[1] + d];
         b.spawn(x, z, 'hold', { lookAt: p.eyePos() }); b.helmet = true;
         b.preaimOff = { y: 0, p: 0 };
         b.dz = { c: [x, z], until: now + rnd(0.1, 0.35), lat: Math.random() < 0.5 ? -1 : 1, fwd: 0, crouchUntil: 0, stop: false, dodged: false, lastLat: 1 };
       }
     }
+  }
+
+  // stay: a spot in front of you, wherever you are and look; further round only when a wall is in the way
+  ahead() {
+    const p = this.game.player, o = p.body.pos, old = this.bots[0].body.pos;
+    for (let i = 0; i < 80; i++) {
+      const a = (p.yaw + rnd(-1, 1) * (20 + i * 2.2)) * D2R, d = rnd(330, 600), x = o.x - Math.sin(a) * d, z = o.z - Math.cos(a) * d;
+      if (Math.max(Math.abs(x), Math.abs(z)) > 1000 || (this.set.length && i < 40 && Math.hypot(x - old.x, z - old.z) < 120)) continue; // never the same place
+      if (this.game.world.los(p.eyePos(), new THREE.Vector3(x, 64, z))) return [x, z];
+    }
+    return [0, 0];
   }
 
   // duel: a new layout and where the bot hides in it. Two boxes go somewhere between the walls (one left, one right);
@@ -265,7 +276,8 @@ export class Drill {
       g.setCenter(`Set ${this.setNo}: ${n} / ${this.set.length}`, this.summary(this.set), score >= 70 ? '#7dff9a' : '#fff');
       this.until = g.now + 4.5;
     } else {
-      g.setCenter(ok ? '✓' : '✗', label, ok ? '#7dff9a' : '#ff7070');
+      if (this.opts.quiet && (ok || this.opts.silent)) g.setCenter('', ''); // the Full drill: points pop instead
+      else g.setCenter(ok ? '✓' : '✗', label, ok ? '#7dff9a' : '#ff7070');
       this.until = g.now + (this.kind === 'peek' ? 1.6 : 1.0);
     }
     this.best = best; all[this.kind] = best; saveBest(all);

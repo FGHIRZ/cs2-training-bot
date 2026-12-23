@@ -23,10 +23,11 @@ async function loadRuns() {
 const pctOf = (a, b) => (b ? (100 * a) / b : null);
 // the numbers followed over time: higher is better unless lower: true
 const METRICS = [
+  { id: 'score', step: 'All', name: 'Score a minute', unit: '', get: (r) => { const q = Object.values(r).filter((x) => x.score != null); return q.length ? q.reduce((a, x) => a + x.score, 0) / q.reduce((a, x) => a + x.mins, 0) : null; } },
   { id: 'Ahits', step: 'A', name: 'Hits a minute', unit: '', dec: 1, get: (r) => (r.A?.ring ? r.A.ring.hits / r.A.mins : null) },
-  { id: 'Aclean', step: 'A', name: 'First shot good', unit: '%', get: (r) => (r.A?.ring ? pctOf(r.A.ring.clean, r.A.ring.hits) : null) },
-  { id: 'Bbest', step: 'B', name: 'Best life', unit: ' points', get: (r) => r.B?.best ?? null },
-  { id: 'Bpts', step: 'B', name: 'Points a minute', unit: '', dec: 1, get: (r) => (r.B?.points != null ? r.B.points / r.B.mins : null) },
+  { id: 'Aclean', step: 'A', name: 'First try good', unit: '%', get: (r) => (r.A?.ring ? pctOf(r.A.ring.clean, r.A.ring.hits) : null) },
+  { id: 'Bbest', step: 'B', name: 'Best life', unit: ' bullets', get: (r) => r.B?.best ?? null },
+  { id: 'Bpts', step: 'B', name: 'Good bullets a minute', unit: '', dec: 1, get: (r) => (r.B?.points != null ? r.B.points / r.B.mins : null) },
   { id: 'Bavg', step: 'B', name: 'Average life', unit: ' s', dec: 1, get: (r) => r.B?.avgLife ?? null },
   { id: 'Ckill', step: 'C', name: 'Kills', unit: '%', get: (r) => r.C && pctOf(r.C.wins, r.C.reps) },
   { id: 'Dscore', step: 'D', name: 'Kills a minute (body = ½)', unit: '', dec: 1, get: (r) => r.D && (r.D.wins + 0.5 * (r.D.half || 0)) / r.D.mins },
@@ -101,11 +102,11 @@ function livesChart(r) {
   let s = yAxis(y, [0, top / 2, top], (t) => `${t}${u}`);
   L.forEach((v, i) => {
     const x0 = M.l + (i + 0.5) * ((W - M.l - M.r) / n) - bw / 2, h = Math.max(2, (H - M.b) - y(v));
-    s += `<rect x="${x0}" y="${(H - M.b) - h}" width="${bw}" height="${h}" rx="${Math.min(4, bw / 2)}" fill="${v === best ? C.s1 : C.s1dim}"${tip(`life ${i + 1}: <b>${v.toFixed(dec)}${pts ? ' points' : ' s'}</b>${pts ? ` in ${r.lives[i].toFixed(1)} s` : ''}${i === n - 1 && n > r.deaths ? ' (still alive at the end)' : ''}`)}/>`;
+    s += `<rect x="${x0}" y="${(H - M.b) - h}" width="${bw}" height="${h}" rx="${Math.min(4, bw / 2)}" fill="${v === best ? C.s1 : C.s1dim}"${tip(`life ${i + 1}: <b>${v.toFixed(dec)}${pts ? ' bullets' : ' s'}</b>${pts ? ` in ${r.lives[i].toFixed(1)} s` : ''}${i === n - 1 && n > r.deaths ? ' (still alive at the end)' : ''}`)}/>`;
   });
   if (mean != null) s += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(mean)}" y2="${y(mean)}" stroke="${C.text}" stroke-dasharray="4 4" opacity="0.6"/><text x="${M.l + 4}" y="${y(mean) - 5}" style="fill:${C.text}">average ${mean.toFixed(1)}${u}</text>`;
   s += `<line x1="${M.l}" x2="${W - M.r}" y1="${H - M.b}" y2="${H - M.b}" stroke="${C.axis}"/><text x="${(W + M.l) / 2}" y="${H - M.b + 16}" text-anchor="middle">each life, in order →</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${pts ? 'Points of each life' : 'Length of each life'}">${s}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${pts ? 'Good bullets of each life' : 'Length of each life'}">${s}</svg>`;
 }
 // A: how long each gap took you, and what the bad shots were
 function gapChart(r) {
@@ -116,13 +117,13 @@ function gapChart(r) {
   for (const [t, ms, clean, tries, half, small] of G) {
     const cx = x(t), cy = y(ms / 1000), col = clean ? C.good : C.warn;
     s += `<line x1="${cx}" x2="${cx}" y1="${H - M.b}" y2="${cy}" stroke="${col}" stroke-width="2" opacity="0.45"/><circle cx="${cx}" cy="${cy}" r="4" fill="${col}" stroke="${C.surface}" stroke-width="1.5"/>`;
-    s += hit(cx, cy, `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} · hit after <b>${(ms / 1000).toFixed(1)} s</b> · ${clean ? 'first shot' : `${tries} shots`} · gap ${(2 * half).toFixed(0)} units wide${small ? ' · small move' : ''}`);
+    s += hit(cx, cy, `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} · hit after <b>${(ms / 1000).toFixed(1)} s</b> · ${clean ? 'first try' : `${tries} tries`} · gap ${(2 * half).toFixed(0)} units wide${small ? ' · small move' : ''}`);
   }
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Time to hit at each gap">${s}</svg>
-    <div class="legend"><span><i style="background:${C.good}"></i>first shot good</span><span><i style="background:${C.warn}"></i>needed more shots</span><span>height: how long that gap took you (it narrows from left to right)</span></div>`;
+    <div class="legend"><span><i style="background:${C.good}"></i>first try good</span><span><i style="background:${C.warn}"></i>needed more tries</span><span>height: how long that gap took you (it narrows from left to right)</span></div>`;
 }
 function gapWhy(r) {
-  const q = r.ring, rows = [['moving', q.moving, C.bad], ['blocked by cylinder', q.blocked, C.bad], ['missed the sphere', q.out, C.bad]].filter((e) => e[1]).sort((a, b) => b[1] - a[1]);
+  const q = r.ring, rows = [['moving', q.moving, C.bad], ['moved again', q.again, C.bad], ['no real strafe', q.lazy, C.bad], ['blocked by cylinder', q.blocked, C.bad], ['missed the sphere', q.out, C.bad]].filter((e) => e[1]).sort((a, b) => b[1] - a[1]);
   return rows.length ? bars(rows) : '<p class="note">No bad shots. Clean.</p>';
 }
 // D, no time limit: how long each bot took
@@ -195,7 +196,7 @@ function trendChart(m, runs, sel) {
 }
 
 // ---------------------------------------------------------------- page
-const pts0 = (r) => (r.best != null ? `<b>${r.points}</b> points in all · your shots: ${r.my.good} good, ${r.my.moving} while moving${r.my.still ? `, ${r.my.still} without a strafe` : ''}, ${r.my.out} outside the circle<br>` : 'older version of the exercise (time looking inside the circle)<br>');
+const pts0 = (r) => (r.best != null ? `<b>${r.points}</b> good bullets in all · your shots: ${r.my.good} good, ${r.my.moving} while moving${r.my.still ? `, ${r.my.still} without a strafe` : ''}, ${r.my.out} outside the circle<br>` : 'older version of the exercise (time looking inside the circle)<br>');
 function stepCard(id, r, prev) {
   if (!r) return '';
   W = id === 'A' || id === 'D' ? 1100 : 560; // the wide cards get a wider chart, not bigger text
@@ -205,7 +206,7 @@ function stepCard(id, r, prev) {
   big = `<div class="big">${fmtV(head, v)}</div><div class="k">${head.name.toLowerCase()} ${deltaHtml(head, v, pv, 'vs your previous run')}</div>`;
   if (r.ring) {
     const q = r.ring;
-    detail = `${q.hits} hits in ${q.shots} shots · ${q.time != null ? q.time.toFixed(1) : '—'} s per gap · first shot good on <b>${q.clean}</b> of ${q.hits} · best streak <b>${q.best}</b>`;
+    detail = `${q.hits} hits in ${q.shots} tries · ${q.time != null ? q.time.toFixed(1) : '—'} s per gap · first try good on <b>${q.clean}</b> of ${q.hits} · best streak <b>${q.best}</b>`;
     chart = gapChart(r) + '<h3 style="margin-top:12px">Bad shots</h3>' + gapWhy(r);
   } else if (id === 'A' || id === 'D') {
     const t = r.tempo;
@@ -222,7 +223,7 @@ function stepCard(id, r, prev) {
     chart = repChart(r, id);
   }
   W = 560;
-  return `<section class="card${id === 'A' || id === 'D' ? ' wide' : ''}"><div class="head"><h3>${id} · ${NAMES[id]} <span class="pill">${r.mins} min</span></h3></div>
+  return `<section class="card${id === 'A' || id === 'D' ? ' wide' : ''}"><div class="head"><h3>${id} · ${NAMES[id]} <span class="pill">${r.mins} min</span>${r.score != null ? ` <span class="pill">${r.score.toLocaleString()} points</span>` : ''}</h3></div>
     <div class="head" style="margin-top:6px"><div>${big}</div></div><p class="note">${detail}</p>${chart}</section>`;
 }
 
@@ -247,7 +248,7 @@ function render(state) {
   const sel = state.sel ?? runs.length - 1, run = runs[sel], prev = sel > 0 ? runs[sel - 1].results : null;
   const opts = runs.map((r, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${fmtDate(r.date, true)}${r.partial ? ' (stopped early)' : ''}</option>`).reverse().join('');
   app.innerHTML = `<div class="bar"><label class="k">Run</label><select id="pick">${opts}</select>
-      <span class="k">sensitivity ${(+run.sens).toFixed(2)} · ${run.len}${run.partial ? ' · stopped early' : ''}</span></div>
+      <span class="k">sensitivity ${(+run.sens).toFixed(2)} · ${run.len}${run.score != null ? ` · <b>${run.score.toLocaleString()} points</b>` : ''}${run.partial ? ' · stopped early' : ''}</span></div>
     <h2>This run</h2><p class="sub">Hover the charts for details.</p>
     <div class="grid">${['A', 'B', 'C', 'D', 'E', 'F'].map((id) => stepCard(id, run.results[id], prev)).join('')}</div>
     ${progress(runs, sel)}`;

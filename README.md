@@ -91,26 +91,33 @@ score, your streak, the best streak and best set (saved in the browser) and the 
 - **Rooms** (`src/rooms.js`): each step has its own place: A Orbit, B Sunset canyon, C Cherry garden, D Neon city, E Snow outpost,
   F Blue lagoon. Each single exercise and duel map uses one too (`MODE_ROOM`, `MAP_ROOM`). Looks only: sky, light, textures and
   scenery outside the walls; nothing collides or changes what bots see. Walls stay lighter than the bots so heads stand out.
-- **Full drill** (src/fulldrill.js; Length: Short 7 min, Normal about 14 min, Long 17 min; Start at A–F): six
+- **Full drill** (src/fulldrill.js; Length: Short 7 min, Normal about 13 min, Long 15 min; Start at A–F): six
   steps in a row, each ramping up.
+  **Score** (`src/score.js`), always shown on the right: points = base × difficulty (1 up to 3 as a step gets harder) × combo
+  (x2 to x5 after 3, 6, 10 and 15 successes; a miss ends it). The bases (`POINTS`) make a minute of any step worth about as much at a
+  normal pace. Points pop where you hit, with dings that climb with the combo, up to coins and a jackpot. A bad strafe in A or D
+  gives a red screen, a buzzer, no combo and fewer points (A 100, D 25). Your best is compared per step and per length.
   **A** Stop at the gap (`src/stopring.js`): a sphere (40 u) in the middle, inside a thick cylinder (95 u) that hides it except
   through one gap, a channel you have to line up with. You're on a ring around it (360 u, 9 m away; you can't leave it). An arrow says which way to strafe; when
   the gap faces you, stop and shoot the sphere through it. The bullet must really go through the gap, and you must be
   stopped (under 34% of your run speed). Then the cylinder turns: the gap moves 28–60° left or right (175–380 u), or one time in four
   only 9–13° (55–80 u) with an 8 u gap. It
-  narrows from 24 to 10 units wide over the step (about a head's width). No tempo, no limit on how you fire. The verdict shows
-  under the crosshair, your speed on the usual bar; a rising chime for a hit, a buzz and a screen shake for a bad shot (moving, blocked, missed).
-  **B** Shoot under fire: a Medium bot tracks your head (bursts of 2–5 aimed at your neck, 0.35 s between bursts), with
+  narrows from 24 to 10 units wide over the step (about a head's width). Each gap is one strafe, one stop, one bullet: shooting while
+  moving, moving again after the stop (holding the opposite key up to 0.15 s too long is fine), walking there, or missing is a fault: red screen, and you're put back
+  where that move started after 0.8 s. A counter shows how many you've done clean in a row. No time limit per gap.
+  **B** Shoot under fire (always 1 minute): a Medium bot tracks your head (bursts of 2–5 aimed at your neck, 0.35 s between bursts), with
   an alarm that beeps faster and higher as its crosshair closes in (silent beyond 8 head-widths), inside the strafe
-  lane (a sideways corridor: no circling it). You score by shooting inside the circle around it (45 units): a point per
-  bullet fired while stopped. The gun works as in a match: tap, burst or spray, no limit (and no reloads). Circle: green = shoot now,
-  yellow = on it but still moving, red dashes = off it. Dying puts you back to 0: best life counts.
-  **C** Headshot the dodger (you can't move, only aim), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
+  lane (a sideways corridor: no circling it). You score by shooting inside the circle around it (45 units): every
+  bullet fired while stopped counts. The gun works as in a match: tap, burst or spray, no limit (and no reloads). Circle: green = shoot now,
+  yellow = on it but still moving, red dashes = off it. Dying ends your combo; the results also keep the good bullets of your best life.
+  **C** Headshot the dodger (you can't move, only aim; the bot is called Connard), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
   **D** Headshots on the beat: a ring closes on your crosshair and meets the inner circle on each beat (35 → 70 BPM, green during
   the ±250 ms window): strafe, stop and tap on it, while an easy dodging bot dodges in front of you; your taps can
   headshot it. Only taps on tempo and accurate count: a headshot is a kill (chime), a body or arm hit half a
-  kill (two mid notes), an on-tempo miss a soft knock; off-tempo hits don't count. No time limit: a bot stays until
-  you hit it. Then the ring stops, and rests 1 s once the next bot is there before it closes again.
+  kill; off-tempo hits don't count. The points depend on the timing (±70 ms perfect, ±140 great) and pop at your crosshair for the tap, above the
+  bot for the hit; a perfect headshot on a good combo is the jackpot. The beat never stops and you're never moved: when a bot dies the next one appears in
+  front of you at once. A small tune follows the tempo (`src/music.js`: the big hit is the moment to shoot, two rising notes lead into it, a streak adds
+  layers). A beat with no tap halves your combo.
   **E** Peek duel (above, one shot every 0.6 s, accurate tick, 4 s per bot), adaptive: it starts between Medium and Hard
   and goes up 7% each time you win, down 5% each time you lose (0% Medium, 50% Hard, 100% Pro; bot aim included).
   **F** Burst control (below), always 2 minutes.
@@ -213,6 +220,8 @@ How it works: `serve.py` only relays messages between the players of a room (`/w
 | `src/meta/` | `geometry.js`: per-spot map metrics and site entries. `heatmap.js`: the H / K overlays. `learner.js`: the learned meta. `lab.js`: the Meta lab batch runner |
 | `src/rooms.js` | The look of each place: sky, light, textures, scenery |
 | `src/brief.js` | The briefing window and its texts |
+| `src/score.js` | The Full drill's score, combo and effects |
+| `src/music.js` | The tune of Headshots on the beat |
 | `src/maps.js` | Grey-box maps and duel setups (+ a self-check that each setup's sightlines work) |
 | `src/quarry.js` | Quarry: an original two-site map (A / B sites, long, mid with doors and a CT bridge, catwalk, B tunnels, underpass) built from a 64-unit height grid; 7 duel setups, named areas, site-round spawns and sites |
 | `src/basin.js` | Basin: an original one-site map. An open plain (about 2300 × 1200 u) with the bomb site on it (crates, stacks, low walls, a boulder, a hut with doors and a window, a tower with a head-glitch parapet, a hill, a site platform). CTs reach the plain first (5.5 s, site 6.4 s); Ts come in through three chokepoints (Gate ~8 s, Canyon 8–12 s, East ledge with a drop 8–12 s, depending on the spawn), before CTs can reach the forward spots (tower 9.3 s, hill 9.4 s, T-side chokes 10–11 s). 3 duel setups |

@@ -3,9 +3,12 @@
 // A sphere stands in the middle of the arena inside a cylinder that hides all of it except through one gap. You're on a
 // ring around it. Strafe until the gap faces you, stop, and shoot the sphere through it: the bullet must really go
 // through the gap, and you must have been stopped (WeaponState.isAccurate: under 34% of your run speed). Then the
-// cylinder turns and the gap is somewhere else, left or right: an arrow says which way to strafe. Now and then it moves only a little. The gap narrows
-// over the step, so you have to stop closer to the right place. No beat, no time limit per gap: hits a minute is the score.
+// cylinder turns and the gap is somewhere else, left or right: an arrow says which way to strafe. Now and then it moves only a little.
+// Each gap is one strafe, one stop, one bullet. A shot while moving, a second move after the stop, a shot without a real strafe or a
+// miss: red screen, buzzer, points lost, your row back to 0, and you're put back where that move started. The gap narrows over
+// the step, so you have to stop closer to the right place. No beat, no time limit per gap.
 import * as THREE from 'three';
+import { POINTS } from './score.js';
 
 const D2R = Math.PI / 180;
 export const RING = {
@@ -18,32 +21,19 @@ export const RING = {
   turn: [28, 60],            // how far the gap moves each time (degrees): 175 to 380 u to strafe
   small: { p: 0.25, turn: [9, 13], gap: 4 }, // from time to time a very small move instead (55 to 80 u), with a gap narrow
                              // enough (±7° slanting) that you can't just hit it from where you stand
+  go: 0.45, stop: 0.34,      // shares of your run speed: above go you're strafing, under stop you've stopped (accurate)
+  run: 0.65,                 // a big move must reach this: no walking there
+  slack: 0.15, over: 0.7,    // just after the stop, holding the opposite key a bit too long isn't a second move
+  redo: 0.8,                 // seconds you're held after a fault
   turnTime: 0.35,            // seconds the cylinder takes to turn (your bullets don't count meanwhile)
 };
 const wrap = (a) => ((a + 180) % 360 + 360) % 360 - 180;
 const avg = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
 
-// a good shot: a loud bright rising chime
-export function goodSound(g) {
-  if (g.headless) return;
-  g.sound._beep(880, 0.12, 0.45, 'triangle');
-  setTimeout(() => g.sound._beep(1320, 0.12, 0.45, 'triangle'), 70);
-  setTimeout(() => { g.sound._beep(1760, 0.25, 0.5, 'triangle'); g.sound._beep(880, 0.25, 0.25, 'sine'); }, 140);
-}
-// a bad one: a harsh detuned buzz and a short screen shake
-export function badSound(g, el) {
-  if (g.headless) return;
-  g.sound._beep(82, 0.35, 0.5, 'sawtooth'); g.sound._beep(87, 0.35, 0.5, 'sawtooth'); g.sound._beep(164, 0.3, 0.3, 'square');
-  const c = g.canvas || g.renderer?.domElement;
-  c?.animate?.([{ transform: 'translate(0,0)' }, { transform: 'translate(-9px,4px)' }, { transform: 'translate(8px,-5px)' },
-    { transform: 'translate(-6px,-3px)' }, { transform: 'translate(5px,4px)' }, { transform: 'translate(0,0)' }], { duration: 260, easing: 'linear' });
-  el?.animate?.([{ marginLeft: '0px' }, { marginLeft: '-9px' }, { marginLeft: '8px' }, { marginLeft: '-5px' }, { marginLeft: '0px' }], { duration: 260 });
-}
-
 export class StopRing {
-  constructor(game) {
-    this.game = game; this.k = 0;
-    this.list = []; this.n = { good: 0, moving: 0, blocked: 0, out: 0 }; this.streak = 0; this.best = 0; this.buzzAt = -9;
+  constructor(game, score) {
+    this.game = game; this.score = score; this.k = 0;
+    this.list = []; this.n = { good: 0, moving: 0, blocked: 0, out: 0, again: 0, lazy: 0 }; this.streak = 0; this.best = 0; this.heldTill = null;
     this.group = new THREE.Group(); game.scene.add(this.group);
     const add = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; this.group.add(m); return m; };
     this.ball = add(new THREE.SphereGeometry(RING.sphere, 48, 32), new THREE.MeshStandardMaterial({ color: 0xff8a2a, emissive: 0xff6a00, emissiveIntensity: 0.55, roughness: 0.5 }), RING.y);
@@ -79,6 +69,7 @@ export class StopRing {
     this.from = this.gapAt(g.now);
     this.to = this.myAngle() + (Math.random() < 0.5 ? -1 : 1) * (lo + (hi - lo) * Math.random());
     this.turnAt = g.now; this.tries = 0;
+    const p = g.player.body.pos; this.start = [p.x, p.z]; this.leg = 'wait'; this.peak = 0; // wait, go, then stop
   }
   turning(now) { return now - this.turnAt < RING.turnTime; }
   gapAt(now) { const u = Math.max(0, Math.min(1, (now - this.turnAt) / RING.turnTime)), e = u * u * (3 - 2 * u); return this.from + wrap(this.to - this.from) * e; }
@@ -103,6 +94,17 @@ export class StopRing {
     }
     if (w.ammo < 5 && !w.def.melee) { if (w.reloading) w.reloadEnd = 0; w.ammo = w.def.mag; } // never empty
     this.shell.rotation.y = this.gapAt(now) * D2R;
+    if (this.heldTill !== null) { // after a fault: held, then the same move again
+      g.mouseDown = g.clickQueued = false;
+      if (now >= this.heldTill) { this.heldTill = null; g.frozen = false; }
+    } else if (this.start) {
+      if (this.turning(now)) g.mouseDown = g.clickQueued = false; // no bullet while it turns
+      const v = b.speed2d / w.def.maxSpeed;
+      this.peak = Math.max(this.peak, v);
+      if (this.leg === 'wait' && v > RING.go) this.leg = 'go';
+      else if (this.leg === 'go' && v < RING.stop) { this.leg = 'stop'; this.stopAt = now; }
+      else if (this.leg === 'stop' && v > (now - this.stopAt < RING.slack ? RING.over : RING.go)) this.fault('again', 'You moved again: one stop only');
+    }
     this.ball.material.emissiveIntensity = 0.55 + 1.2 * Math.max(0, 1 - (now - (this.hitAt ?? -9)) / 0.3);
     if (this.dot.visible && now > this.dotTill) this.dot.visible = false;
   }
@@ -126,23 +128,32 @@ export class StopRing {
   onShot(now, hit, info) {
     const g = this.game;
     g.clearDecals(); // no bullet holes on the far wall behind the cylinder
-    if (this.turning(now)) return true;
+    g.mouseDown = g.clickQueued = false; // one bullet per click, whatever you hold
+    if (this.turning(now) || this.heldTill !== null) return true;
     const o = g.player.eyePos(), d = hit.point.clone().sub(o).normalize(), tr = this.trace(o, d, now);
-    const why = info.accurate ? tr.why : 'moving', ok = why === 'good', first = this.tries === 0;
-    this.n[why]++; this.tries++;
-    if (tr.at) { this.dot.position.copy(tr.at); this.dot.material.color.setHex(ok ? 0x7dff9a : 0xff5050); this.dot.visible = true; this.dotTill = now + 0.6; }
-    if (ok) {
-      const secs = now - this.turnAt;
-      this.list.push([+(now - this.t0).toFixed(2), Math.round(secs * 1000), first ? 1 : 0, this.tries, +this.half.toFixed(1), this.small ? 1 : 0]);
-      this.streak = first ? this.streak + 1 : 0; this.best = Math.max(this.best, this.streak);
-      this.flash = { text: `${secs.toFixed(1)} s`, ok, at: now }; this.hitAt = now;
-      goodSound(g); this.next();
-    } else {
-      this.streak = 0;
-      this.flash = { text: why === 'moving' ? `moving (${Math.round(info.speed)} u/s)` : why === 'blocked' ? 'blocked by the cylinder' : 'missed the sphere', ok, at: now };
-      if (now - this.buzzAt > 0.4) { this.buzzAt = now; badSound(g, this.el); } // not on every bullet of a spray
+    const why = !info.accurate ? 'moving' : this.leg === 'wait' || (!this.small && this.peak < RING.run) ? 'lazy' : tr.why, ok = why === 'good', first = this.tries === 0;
+    if (tr.at) { this.dot.position.copy(tr.at); this.dot.material.color.setHex(ok ? 0x7dff9a : 0xff5050); this.dot.visible = true; this.dotTill = now + 0.8; }
+    if (!ok) {
+      this.fault(why, why === 'moving' ? `You shot while moving (${Math.round(info.speed)} u/s)` : why === 'lazy' ? 'No real strafe: run, then stop' : why === 'blocked' ? 'Blocked by the cylinder' : 'You missed the sphere');
+      return true;
     }
+    const secs = now - this.turnAt;
+    this.n.good++; this.tries++;
+    this.list.push([+(now - this.t0).toFixed(2), Math.round(secs * 1000), first ? 1 : 0, this.tries, +this.half.toFixed(1), this.small ? 1 : 0]);
+    this.streak++; this.best = Math.max(this.best, this.streak); this.hitAt = now;
+    this.flash = { text: `${secs.toFixed(1)} s`, ok, at: now };
+    this.score?.good(POINTS.A, { k: (1 + this.k) * (this.small ? 1.5 : 1), level: Math.min(3, Math.floor(this.streak / 4)), word: this.streak > 1 ? `${this.streak} in a row` : '' });
+    this.next();
     return true;
+  }
+  // anything but one strafe, one stop, one good bullet: punished, and back to where this move started
+  fault(why, text) {
+    const g = this.game, p = g.player;
+    this.n[why]++; this.tries++; this.streak = 0;
+    this.score?.fail(text, POINTS.lose.A);
+    p.body.pos.x = this.start[0]; p.body.pos.z = this.start[1]; p.body.vel.set(0, 0, 0);
+    p.yaw = this.myAngle(); p.pitch = 0;
+    this.leg = 'wait'; this.peak = 0; g.frozen = true; g.mouseDown = g.clickQueued = false; this.heldTill = g.now + RING.redo;
   }
 
   // around the crosshair: the arrow to the side you have to strafe to (gone once you can hit the sphere through the gap);
@@ -156,6 +167,7 @@ export class StopRing {
       el.style.cssText = 'position:fixed;left:50%;top:50%;pointer-events:none;z-index:6;font:600 13px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px #000';
       const arrow = (id, x, pts) => `<svg id="${id}" width="64" height="80" style="position:absolute;left:${x}px;top:-40px;overflow:visible"><polygon points="${pts}" fill="#ffd23d" stroke="#14181f" stroke-width="4" stroke-linejoin="round"/></svg>`;
       el.innerHTML = `${arrow('rov-l', -214, '60,4 4,40 60,76')}${arrow('rov-r', 150, '4,4 60,40 4,76')}
+        <div style="position:absolute;left:-150px;top:-250px;width:300px;text-align:center"><b id="rov-row" style="display:block;font:700 64px/1 var(--head)"></b><span style="font-size:16px">clean in a row</span> <span id="rov-best" style="font-size:16px"></span></div>
         <div id="rov-flash" style="position:absolute;left:-120px;top:120px;width:240px;text-align:center;font-size:18px"></div>`;
       document.body.appendChild(el);
       this.q = (id) => el.querySelector('#' + id);
@@ -164,20 +176,22 @@ export class StopRing {
     const q = this.q, off = this.offset(), far = !this.open();
     q('rov-l').style.display = far && off < 0 ? '' : 'none';
     q('rov-r').style.display = far && off > 0 ? '' : 'none';
+    q('rov-row').textContent = this.streak; q('rov-row').style.color = this.streak >= 10 ? '#ffd257' : this.streak >= 4 ? '#7dffb0' : '#fff'; q('rov-best').textContent = this.best ? `(best ${this.best})` : '';
     const f = this.flash, fl = q('rov-flash'), on = f && now - f.at < 0.9;
     fl.textContent = on ? f.text : ''; if (on) { fl.style.color = f.ok ? '#7dff9a' : '#ff7070'; fl.style.opacity = String(1 - (now - f.at) / 0.9); }
   }
 
   line() {
-    const n = this.n, all = n.good + n.moving + n.blocked + n.out, t = avg(this.list.slice(-10).map((x) => x[1]));
-    return `Hits <b>${n.good}</b> / ${all} shots · clean in a row <b>${this.streak}</b> (best ${this.best})${t ? ` · ${(t / 1000).toFixed(1)} s each` : ''}`;
+    const n = this.n, all = Object.values(n).reduce((a, v) => a + v, 0), t = avg(this.list.slice(-10).map((x) => x[1]));
+    return `Clean <b>${n.good}</b> / ${all} moves${t ? ` · ${(t / 1000).toFixed(1)} s each` : ''}`;
   }
-  // gaps: [seconds into the step, ms it took, 1 if the first shot was good, shots it took, half-width of the gap (units), 1 if it was a small move]
+  // gaps: [seconds into the step, ms it took, 1 if the first try was good, tries it took, half-width of the gap (units), 1 if it was a small move]
   result() {
     const n = this.n, t = avg(this.list.map((x) => x[1]));
-    return { ring: { hits: n.good, shots: n.good + n.moving + n.blocked + n.out, moving: n.moving, blocked: n.blocked, out: n.out, clean: this.list.filter((x) => x[2]).length, time: t == null ? null : t / 1000, best: this.best }, gaps: this.list };
+    return { ring: { hits: n.good, shots: Object.values(n).reduce((a, v) => a + v, 0), again: n.again, lazy: n.lazy, moving: n.moving, blocked: n.blocked, out: n.out, clean: this.list.filter((x) => x[2]).length, time: t == null ? null : t / 1000, best: this.best }, gaps: this.list };
   }
   dispose() {
+    if (this.heldTill !== null) { this.heldTill = null; this.game.frozen = false; }
     this.el?.remove(); this.el = null; this.clearShell(); this.game.scene.remove(this.group);
     for (const m of this.group.children) { m.geometry?.dispose(); m.material?.dispose(); }
   }

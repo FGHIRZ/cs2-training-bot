@@ -167,6 +167,7 @@ export class SprayLadder {
       this.buzz();
     }
     this.msg.at = g.now;
+    this.opts.onBurst?.(ok, n); // the Full drill's score
     this.gap(ok ? 0.4 + 0.03 * n : 0.9 + 0.03 * n);
   }
   // the next spray, on a target somewhere else (straight away: use the pause to get on it)

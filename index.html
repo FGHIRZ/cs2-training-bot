@@ -27,7 +27,9 @@
   <div id="speedo"><span id="speed-val">0</span><div id="speed-bar"><div id="speed-fill"></div><div id="speed-thr"></div></div><span id="speed-tag"></span></div>
   <div id="vitals"><span class="lbl">HP</span><span id="hp">100</span><span class="lbl">AR</span><span id="ar">100</span></div>
   <div id="ammo"><span id="weapon-name"></span><span id="mag">30</span><span id="reserve">/ 90</span></div>
-  <div id="drill"></div>
+  <div id="side"><div id="scorebox"></div><div id="drill"></div></div>
+  <div id="punish"><div><b></b><span></span></div></div>
+  <div id="pops"></div>
   <canvas id="pattern" width="180" height="260"></canvas>
   <div id="stats-overlay" class="hidden"></div>
   <div id="brief"></div>
@@ -106,12 +108,12 @@
         <div data-when="d-dodge d-duel" id="dodge-report"></div>
         <p class="note desc" data-when="d-evade">Trains your movement under fire. A bot stands still, follows your head and shoots whenever it's on you. You can't shoot back: strafe, change direction, crouch and jump until the time runs out. The results show which of your movements it hits and which it misses.</p>
         <div data-when="d-evade" id="evade-report"></div>
-        <div class="note desc" data-when="d-full">Your full warm-up: six exercises in a row, about 14 minutes at normal length.
+        <div class="note desc" data-when="d-full">Your full warm-up: six exercises in a row, about 13 minutes at normal length. Points and combos all the way: a success is worth more when it's harder and when you chain them.
           <div class="steps">
-            <div><b>A · Stop at the gap</b> Strafe around a hidden sphere to its one opening, stop, and shoot it. Then the opening moves.</div>
-            <div><b>B · Shoot under fire</b> A bot aims at your head. Dodge it, and stop to shoot inside its circle for points.</div>
-            <div><b>C · Headshot the dodger</b> You can't move. One bullet to headshot a bot that dodges better and better.</div>
-            <div><b>D · Headshots on the beat</b> Strafe, stop, and headshot a dodging bot each time a ring closes on your crosshair.</div>
+            <div><b>A · Stop at the gap</b> One strafe to the opening, one stop, one bullet. Anything else and you start that move again.</div>
+            <div><b>B · Shoot under fire</b> A bot aims at your head. Dodge it, and stop to shoot inside its circle. 1 minute.</div>
+            <div><b>C · Headshot the dodger</b> You can't move. One bullet to headshot Connard, who dodges better and better.</div>
+            <div><b>D · Headshots on the beat</b> Strafe, stop, and shoot on the beat of the music. It never stops: bot after bot.</div>
             <div><b>E · Peek duel</b> A bot peeks you from anywhere and shoots back. Headshot it first; it gets harder each time you win.</div>
             <div><b>F · Burst control</b> Fire the number of bullets shown, all inside the lit ring. Mostly 2 to 4.</div>
           </div></div>
@@ -132,7 +134,7 @@
             <option value="hold">Holds, you peek</option><option value="attack">Holds your spot, you attack</option><option value="jiggle">Jiggle-peeks</option>
           </select></div>
         <div class="row" data-when="d-dodge d-duel"><label>Time to kill</label><select id="drillTime"><option value="3">3 s</option><option value="4">4 s</option><option value="6">6 s</option></select></div>
-        <div class="row" data-when="d-full"><label>Length</label><select id="fullLen"><option value="short">Short (1 min a step)</option><option value="normal">Normal (about 14 min)</option><option value="long">Long (3 min a step)</option></select></div>
+        <div class="row" data-when="d-full"><label>Length</label><select id="fullLen"><option value="short">Short (1 min a step)</option><option value="normal">Normal (about 13 min)</option><option value="long">Long (3 min a step)</option></select></div>
         <div class="row" data-when="d-full"><label>Start at</label><select id="fullStart"><option value="A">A · Stop at the gap</option><option value="B">B · Shoot under fire</option><option value="C">C · Headshot the dodger</option><option value="D">D · Headshots on the beat</option><option value="E">E · Peek duel</option><option value="F">F · Burst control</option></select></div>
         <div class="row" data-when="d-evade"><label>Time to survive</label><select id="surviveTime"><option value="4">4 s</option><option value="6">6 s</option><option value="10">10 s</option></select></div>
         <div class="row" data-when="d-evade"><label>Rounds per set</label><select id="evadeReps"><option value="5">5</option><option value="10">10</option><option value="20">20</option></select></div>

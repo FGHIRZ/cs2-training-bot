@@ -7,28 +7,28 @@ const COUNT = 3; // seconds
 // title, goal (one line), rows: [label, text]
 export const BRIEFS = {
   A: { title: 'Stop at the gap', goal: 'Learn to stop exactly where the shot is open.', rows: [
-    ['Do', 'Strafe the way the arrow points until the gap faces you. Stop, then shoot the sphere through it.'],
-    ['Counts', 'Hits a minute. You must be stopped, and the bullet must go through the gap.'],
-    ['Then', 'The gap moves, sometimes only a little, and gets narrower as you go.']] },
+    ['Do', 'One strafe the way the arrow points, one stop, one bullet through the gap.'],
+    ['Never', 'Shoot while moving, move again after your stop, or miss. You lose points and start that move again.'],
+    ['Then', 'The gap moves, sometimes only a little, and gets narrower. Chain clean ones for the combo.']] },
   B: { title: 'Shoot under fire', goal: 'Stay alive, and still find the time to shoot.', rows: [
     ['Do', 'Dodge the bot\'s aim, then stop for an instant and shoot inside the circle around it.'],
-    ['Counts', '1 point for each bullet fired while stopped. Dying puts you back to 0: your best life counts.'],
+    ['Counts', 'Every bullet fired while stopped scores. Dying ends your combo.'],
     ['Listen', 'The beeps speed up as its crosshair closes on your head.']] },
   C: { title: 'Headshot the dodger', goal: 'Hit a head that won\'t stay still.', rows: [
-    ['Do', 'You can\'t move, only aim. One bullet and 4 seconds for each bot.'],
-    ['Counts', 'Headshots only. It dodges badly at first, then better and better.'],
-    ['Tip', 'Wait for its mistake: it freezes, or reacts too late.']] },
+    ['Do', 'You can\'t move, only aim. One bullet and 4 seconds to headshot Connard.'],
+    ['Counts', 'Headshots only, and quick ones score more. He dodges badly at first, then better and better.'],
+    ['Tip', 'Wait for his mistake: he freezes, or reacts too late.']] },
   D: { title: 'Headshots on the beat', goal: 'Strafe, stop, headshot: every time, on time.', rows: [
-    ['Do', 'A ring closes on your crosshair. Strafe, stop, and tap the bot\'s head when it meets the green circle.'],
-    ['Counts', 'Only taps on time and accurate. Head = a kill, body = half.'],
-    ['Then', 'The ring rests a second at each new bot, and gets faster as you go.']] },
+    ['Do', 'Strafe, stop, and tap the bot\'s head on the big beat of the music, when the ring meets the circle.'],
+    ['Counts', 'The closer to the beat, the more points. A perfect headshot is the jackpot. A bad strafe costs you.'],
+    ['Then', 'The beat never stops and gets faster. Kill a bot and the next one is already there.']] },
   E: { title: 'Peek duel', goal: 'Win the peek against someone who shoots back.', rows: [
     ['Do', 'The bot comes out from behind a wall or a box. Keep moving, stop, headshot it within 4 seconds.'],
-    ['Counts', 'Duels won. One shot every 0.6 s: the tick says you\'re accurate and ready.'],
+    ['Counts', 'Duels won, plus a little for body hits. One shot every 0.6 s: the tick says you\'re ready.'],
     ['Then', 'Each win makes it harder, each loss a bit easier.']] },
   F: { title: 'Burst control', goal: 'Control the bursts you really use in a match.', rows: [
     ['Do', 'Fire the number of bullets written above the target. Hold until the last one.'],
-    ['Counts', 'Every bullet must land inside the lit ring. Your score is the bursts you pass.'],
+    ['Counts', 'Every bullet must land inside the lit ring. Longer bursts score more.'],
     ['Then', 'The target moves once you pass. Mostly 2 to 4 bullets, now and then more.']] },
   strafe: { title: 'Counter-strafe', goal: 'Stop before you shoot.', rows: [
     ['Do', 'Strafe between the yellow lines. When a target pops up, stop and tap it.'],
@@ -51,7 +51,7 @@ export const BRIEFS = {
     ['Time', 'About 6 minutes.']] },
 };
 // alone, these two have their own limits
-BRIEFS.dodge = { ...BRIEFS.C, rows: [['Do', 'You have one bullet for each bot. Headshot it before the time runs out.'], ['Counts', 'Headshots only. The results show where your misses went.'], BRIEFS.C.rows[2]] };
+BRIEFS.dodge = { ...BRIEFS.C, rows: [['Do', 'You have one bullet for each bot. Headshot it before the time runs out.'], ['Counts', 'Headshots only. The results show where your misses went.'], ['Tip', 'Wait for its mistake: it freezes, or reacts too late.']] };
 BRIEFS.duel = { ...BRIEFS.E, rows: [['Do', 'The bot comes out from behind a wall or a box. Keep moving, stop, headshot it before the time runs out.'], ['Counts', 'Duels won. Unlimited bullets, but one shot a second.']] };
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
