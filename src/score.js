@@ -2,17 +2,16 @@
 // screen, dings that climb with the combo, coins and flashes for the big ones, the red screen and buzzer for a bad strafe.
 //
 // Points = base x difficulty x combo. The bases are set so a minute of any step is worth about as much at a normal
-// pace (measured on real runs: about 20 clean shots a minute in A, 105 bullets in B, 5 kills in C, 25 taps and 5 kills
+// pace (measured on real runs: about 20 clean shots a minute in A, 5 kills in C, 25 taps and 5 kills
 // in D, 7 duels in E). Difficulty goes from 1 up as a step gets harder. The combo grows with each success, a miss
 // ends it. Headless games count the points without the show.
 export const POINTS = {
   A: 70,                                          // a clean stop and shot (x1.5 for a small move)
-  B: 30,                                          // a good bullet
   C: 300, Cfast: 150,                             // a headshot, and up to this much more for a quick one
   D: { tap: [20, 35, 50], head: [100, 150, 250], body: 40 }, // by timing: good, great, perfect
   E: 200, Edmg: 30,                               // a duel won, a body hit
   F: 40,                                          // per bullet of a burst you pass
-  lose: { A: 100, D: 25 },                        // what a bad strafe costs
+  lose: { A: 100, D: 25, E: 100 },                        // what a bad strafe costs
 };
 const STAGES = [0, 3, 6, 10, 15];                 // combo needed for x1, x2, x3, x4, x5
 const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]; // a major pentatonic: any run of notes sounds right

@@ -2,7 +2,10 @@
 // Runs come from this browser (localStorage 'fullHist', written by fulldrill.js) and from disk (GET /fullruns:
 // research/demos/full/*.json), merged by date, so clearing the browser loses nothing.
 const $ = (id) => document.getElementById(id);
-const NAMES = { A: 'Stop at the gap', B: 'Shoot under fire', C: 'Headshot the dodger', D: 'Headshots on the beat', E: 'Peek duel', F: 'Burst control' };
+// step ids as saved. There's no B any more (removed); on screen the steps are lettered A to E in order
+const NAMES = { A: 'Stop at the gap', C: 'Headshot the dodger', D: 'Headshots on the beat', E: 'Peek duel', F: 'Burst control' };
+const LETTER = { A: 'A', C: 'B', D: 'C', E: 'D', F: 'E', All: 'All' };
+const total = (run) => run.score - (run.results.B?.score || 0); // older runs: without their step B, to compare with today's
 const WHY = { m: 'moving', e: 'early', l: 'late', o: 'off the beat', n: 'no strafe', d: 'two on one click', '?': 'other' };
 const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
 const C = {}; // colours, read once from results.html's CSS variables
@@ -23,12 +26,9 @@ async function loadRuns() {
 const pctOf = (a, b) => (b ? (100 * a) / b : null);
 // the numbers followed over time: higher is better unless lower: true
 const METRICS = [
-  { id: 'score', step: 'All', name: 'Score a minute', unit: '', get: (r) => { const q = Object.values(r).filter((x) => x.score != null); return q.length ? q.reduce((a, x) => a + x.score, 0) / q.reduce((a, x) => a + x.mins, 0) : null; } },
+  { id: 'score', step: 'All', name: 'Score a minute', unit: '', get: (r) => { const q = Object.keys(NAMES).map((k) => r[k]).filter((x) => x?.score != null); return q.length ? q.reduce((a, x) => a + x.score, 0) / q.reduce((a, x) => a + x.mins, 0) : null; } },
   { id: 'Ahits', step: 'A', name: 'Hits a minute', unit: '', dec: 1, get: (r) => (r.A?.ring ? r.A.ring.hits / r.A.mins : null) },
   { id: 'Aclean', step: 'A', name: 'First try good', unit: '%', get: (r) => (r.A?.ring ? pctOf(r.A.ring.clean, r.A.ring.hits) : null) },
-  { id: 'Bbest', step: 'B', name: 'Best life', unit: ' bullets', get: (r) => r.B?.best ?? null },
-  { id: 'Bpts', step: 'B', name: 'Good bullets a minute', unit: '', dec: 1, get: (r) => (r.B?.points != null ? r.B.points / r.B.mins : null) },
-  { id: 'Bavg', step: 'B', name: 'Average life', unit: ' s', dec: 1, get: (r) => r.B?.avgLife ?? null },
   { id: 'Ckill', step: 'C', name: 'Kills', unit: '%', get: (r) => r.C && pctOf(r.C.wins, r.C.reps) },
   { id: 'Dscore', step: 'D', name: 'Kills a minute (body = ½)', unit: '', dec: 1, get: (r) => r.D && (r.D.wins + 0.5 * (r.D.half || 0)) / r.D.mins },
   { id: 'Dgood', step: 'D', name: 'Good taps', unit: '%', get: (r) => r.D && pctOf(r.D.tempo.good, r.D.tempo.clicks) },
@@ -93,20 +93,6 @@ function bars(rows) {
     <rect x="130" y="${i * rh + 5}" width="${Math.max(3, (v / max) * bw)}" height="13" rx="3" fill="${col}"${tip(`${v} × ${k}`)}/>
     <text x="${136 + (v / max) * bw}" y="${i * rh + 15}" style="fill:${C.text}">${v}</text>`).join('');
   return `<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="Bad taps by reason">${s}</svg>`;
-}
-// B: each life, in order
-function livesChart(r) {
-  const pts = r.lifePts, L = pts || r.lives || [], n = L.length, best = pts ? r.best : r.longest, mean = pts ? r.avgPts : r.avgLife, u = pts ? '' : ' s', dec = pts ? 0 : 1;
-  if (!n) return '<p class="note">No lives recorded.</p>';
-  const top = niceMax(Math.max(...L, 1)), y = lin(0, top, H - M.b, M.t), bw = Math.min(28, (W - M.l - M.r) / n - 2);
-  let s = yAxis(y, [0, top / 2, top], (t) => `${t}${u}`);
-  L.forEach((v, i) => {
-    const x0 = M.l + (i + 0.5) * ((W - M.l - M.r) / n) - bw / 2, h = Math.max(2, (H - M.b) - y(v));
-    s += `<rect x="${x0}" y="${(H - M.b) - h}" width="${bw}" height="${h}" rx="${Math.min(4, bw / 2)}" fill="${v === best ? C.s1 : C.s1dim}"${tip(`life ${i + 1}: <b>${v.toFixed(dec)}${pts ? ' bullets' : ' s'}</b>${pts ? ` in ${r.lives[i].toFixed(1)} s` : ''}${i === n - 1 && n > r.deaths ? ' (still alive at the end)' : ''}`)}/>`;
-  });
-  if (mean != null) s += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(mean)}" y2="${y(mean)}" stroke="${C.text}" stroke-dasharray="4 4" opacity="0.6"/><text x="${M.l + 4}" y="${y(mean) - 5}" style="fill:${C.text}">average ${mean.toFixed(1)}${u}</text>`;
-  s += `<line x1="${M.l}" x2="${W - M.r}" y1="${H - M.b}" y2="${H - M.b}" stroke="${C.axis}"/><text x="${(W + M.l) / 2}" y="${H - M.b + 16}" text-anchor="middle">each life, in order →</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${pts ? 'Good bullets of each life' : 'Length of each life'}">${s}</svg>`;
 }
 // A: how long each gap took you, and what the bad shots were
 function gapChart(r) {
@@ -196,7 +182,6 @@ function trendChart(m, runs, sel) {
 }
 
 // ---------------------------------------------------------------- page
-const pts0 = (r) => (r.best != null ? `<b>${r.points}</b> good bullets in all · your shots: ${r.my.good} good, ${r.my.moving} while moving${r.my.still ? `, ${r.my.still} without a strafe` : ''}, ${r.my.out} outside the circle<br>` : 'older version of the exercise (time looking inside the circle)<br>');
 function stepCard(id, r, prev) {
   if (!r) return '';
   W = id === 'A' || id === 'D' ? 1100 : 560; // the wide cards get a wider chart, not bigger text
@@ -212,18 +197,15 @@ function stepCard(id, r, prev) {
     const t = r.tempo;
     detail = `${id === 'A' ? 'older version of the exercise (tapping to a tempo)<br>' : ''}${id === 'D' ? `headshots <b>${r.wins}</b> · body shots (½) <b>${r.half || 0}</b> ${r.free ? '' : ` · out of ${r.reps} bots`}<br>` : ''}good taps ${t.good} of ${t.clicks} clicks · best streak <b>${t.best}</b> · peak ${t.peakBpm} BPM · timing ±${t.timing != null ? Math.round(t.timing * 1000) : '—'} ms`;
     chart = (r.taps ? tapChart(r) + '<h3 style="margin-top:12px">What went wrong</h3>' + reasonBars(r) : '<p class="note">No per-tap detail for this run (recorded from the next run on).</p>') + (id === 'D' ? '<h3 style="margin-top:12px">Bots</h3>' + repChart(r, id) : '');
-  } else if (id === 'B') {
-    detail = `${pts0(r)}${r.deaths} deaths · average life ${r.avgLife?.toFixed(1) ?? '—'} s${r.look != null ? ` · looking inside the circle <b>${r.look}%</b> of the time (only that time counts)` : ''} · its hit rate ${r.shots ? Math.round((100 * r.hits) / r.shots) : '—'}%`;
-    chart = livesChart(r);
   } else if (id === 'F') {
     detail = `${r.weapon === 'rifle2' ? 'M4A4' : 'AK-47'} · ${r.tries} bursts, ${r.fails} failed · longest <b>${r.reached} bullets</b>${r.passed == null ? ' · older version of the exercise' : ''}`;
     chart = ladderChart(r);
   } else {
-    detail = `${r.wins} of ${r.reps} ${id === 'E' ? 'won' : 'killed'} · first half ${r.firstHalf[0]}/${r.firstHalf[1]}, second half${r.peak != null ? '' : ' (harder)'} ${r.secondHalf[0]}/${r.secondHalf[1]}${r.time != null ? ` · ${Math.round(r.time * 1000)} ms to the headshot` : ''}${r.mistakes ? ` · shots during its mistakes ${r.caught}/${r.mistakes}` : ''}${id === 'E' ? ` · it killed you ${r.deaths}×` : ''}`;
+    detail = `${r.wins} of ${r.reps} ${id === 'E' ? 'won' : 'killed'} · first half ${r.firstHalf[0]}/${r.firstHalf[1]}, second half${r.peak != null ? '' : ' (harder)'} ${r.secondHalf[0]}/${r.secondHalf[1]}${r.time != null ? ` · ${Math.round(r.time * 1000)} ms to the headshot` : ''}${r.mistakes ? ` · shots during its mistakes ${r.caught}/${r.mistakes}` : ''}${id === 'E' ? ` · it killed you ${r.deaths}×${r.moving != null ? ` · shots while moving ${r.moving}` : ''}` : ''}`;
     chart = repChart(r, id);
   }
   W = 560;
-  return `<section class="card${id === 'A' || id === 'D' ? ' wide' : ''}"><div class="head"><h3>${id} · ${NAMES[id]} <span class="pill">${r.mins} min</span>${r.score != null ? ` <span class="pill">${r.score.toLocaleString()} points</span>` : ''}</h3></div>
+  return `<section class="card${id === 'A' || id === 'D' ? ' wide' : ''}"><div class="head"><h3>${LETTER[id]} · ${NAMES[id]} <span class="pill">${r.mins} min</span>${r.score != null ? ` <span class="pill">${r.score.toLocaleString()} points</span>` : ''}</h3></div>
     <div class="head" style="margin-top:6px"><div>${big}</div></div><p class="note">${detail}</p>${chart}</section>`;
 }
 
@@ -232,14 +214,14 @@ function progress(runs, sel) {
   const first = runs[0].results, prev = sel > 0 ? runs[sel - 1].results : null, cur = runs[sel].results;
   const cards = METRICS.map((m) => {
     const v = m.get(cur);
-    return `<section class="card"><div class="head"><h3>${m.step} · ${m.name}</h3><span class="k">${m.lower ? 'lower is better' : ''}</span></div>
+    return `<section class="card"><div class="head"><h3>${LETTER[m.step]} · ${m.name}</h3><span class="k">${m.lower ? 'lower is better' : ''}</span></div>
       <div class="head" style="margin:4px 0 2px"><div class="big" style="font-size:20px">${fmtV(m, v)}</div><div style="text-align:right">${deltaHtml(m, v, prev ? m.get(prev) : null, 'vs previous')}<br>${sel > 0 ? deltaHtml(m, v, m.get(first), 'vs your first run') : ''}</div></div>
       ${trendChart(m, runs, sel)}</section>`;
   }).join('');
   const rows = runs.map((r, i) => `<tr${i === sel ? ' style="background:var(--surface-2)"' : ''}><td>${fmtDate(r.date, true)}${r.partial ? ' <span class="pill">stopped early</span>' : ''}</td><td class="n">${(+r.sens).toFixed(2)}</td>${METRICS.map((m) => `<td class="n">${fmtV(m, m.get(r.results))}</td>`).join('')}</tr>`).reverse().join('');
   return `<h2>Progress over time</h2><p class="sub">${runs.length} runs, from ${fmtDate(runs[0].date, true)} to ${fmtDate(runs.at(-1).date, true)}. The big dot is the run picked above.</p>
     <div class="grid">${cards}</div>
-    <h2>All runs</h2><div class="card" style="overflow-x:auto"><table><tr><th>Run</th><th>Sens</th>${METRICS.map((m) => `<th>${m.step} ${m.name}</th>`).join('')}</tr>${rows}</table></div>`;
+    <h2>All runs</h2><div class="card" style="overflow-x:auto"><table><tr><th>Run</th><th>Sens</th>${METRICS.map((m) => `<th>${LETTER[m.step]} ${m.name}</th>`).join('')}</tr>${rows}</table></div>`;
 }
 
 function render(state) {
@@ -248,9 +230,9 @@ function render(state) {
   const sel = state.sel ?? runs.length - 1, run = runs[sel], prev = sel > 0 ? runs[sel - 1].results : null;
   const opts = runs.map((r, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${fmtDate(r.date, true)}${r.partial ? ' (stopped early)' : ''}</option>`).reverse().join('');
   app.innerHTML = `<div class="bar"><label class="k">Run</label><select id="pick">${opts}</select>
-      <span class="k">sensitivity ${(+run.sens).toFixed(2)} · ${run.len}${run.score != null ? ` · <b>${run.score.toLocaleString()} points</b>` : ''}${run.partial ? ' · stopped early' : ''}</span></div>
+      <span class="k">sensitivity ${(+run.sens).toFixed(2)} · ${run.len}${run.score != null ? ` · <b>${total(run).toLocaleString()} points</b>` : ''}${run.partial ? ' · stopped early' : ''}</span></div>
     <h2>This run</h2><p class="sub">Hover the charts for details.</p>
-    <div class="grid">${['A', 'B', 'C', 'D', 'E', 'F'].map((id) => stepCard(id, run.results[id], prev)).join('')}</div>
+    <div class="grid">${Object.keys(NAMES).map((id) => stepCard(id, run.results[id], prev)).join('')}</div>
     ${progress(runs, sel)}`;
   $('pick').onchange = (e) => { state.sel = +e.target.value; render(state); };
 }
@@ -267,7 +249,7 @@ function bindTips() {
 }
 
 (async () => {
-  Object.assign(C, { grid: css('--grid'), axis: css('--axis'), text: css('--text-primary'), surface: css('--surface-1'), s1: css('--series-1'), s1dim: '#2a5f99', good: css('--good'), bad: css('--bad'), warn: css('--warn'), neutral: css('--neutral') });
+  Object.assign(C, { grid: css('--grid'), axis: css('--axis'), text: css('--text-primary'), surface: css('--surface-1'), s1: css('--series-1'), good: css('--good'), bad: css('--bad'), warn: css('--warn'), neutral: css('--neutral') });
   bindTips();
   const state = await loadRuns();
   $('where').textContent = `${state.runs.length} run${state.runs.length === 1 ? '' : 's'} saved · ${state.diskOk ? `kept on disk in research/demos/full (${state.nDisk}) and in this browser (${state.nLocal})` : `in this browser only (${state.nLocal}): start the game with python serve.py to also read the copies on disk`}`;

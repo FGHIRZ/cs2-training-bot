@@ -1,10 +1,10 @@
-// Full drill (Exercises → Full drill): six steps in a row, each a few minutes, each getting harder as it goes.
+// Full drill (Exercises → Full drill): five steps in a row, each a few minutes, each getting harder as it goes.
+//
+// The letters here and in the code are the steps' ids, which saved runs use. There's no B any more (Shoot under fire,
+// removed); on screen the steps are lettered A to E in order (`letter`).
 //
 //   A  Stop at the gap (stopring.js). A sphere inside a cylinder with one gap; you're on a ring around it. Strafe to
 //      where the gap faces you, stop, shoot the sphere through it: one move, one stop, one bullet, or you do it again. Then the gap moves; it narrows as you go.
-//   B  Shoot under fire. A bot tracks your head and shoots whenever it's on you; an alarm beeps faster and higher as
-//      its crosshair closes on your head. The gun works as in a match (tap, burst or spray). Points: every
-//      bullet fired while stopped that lands inside the circle around it. Die and you respawn, your combo gone. Always 1 minute.
 //   C  Headshot the dodger. One bullet, headshot the dodging bot. It starts slow and clumsy (makes lots of mistakes)
 //      and ends sharp.
 //   D  Headshots on the beat. A ring closes on your crosshair at a rising tempo, with music on it (music.js): strafe, stop
@@ -25,12 +25,9 @@ import { Music } from './music.js';
 import { BRIEFS } from './brief.js';
 import { ROOMS } from './rooms.js';
 import { BOT_PRESETS } from './config.js';
-import { anglesTo, angleDiff } from './physics.js';
 
 const START = [0, -1000];
-const CIRCLE_R = 45; // B: radius (units) of the circle around the bot you shoot for points
 const E_START = 0.25, E_WIN = 0.07, E_LOSE = 0.05; // E: bot level (0 Medium, 0.5 Hard, 1 Pro) at the start, and its steps
-const D2R = Math.PI / 180;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
 const pct = (a, b) => b ? `${Math.round(100 * a / b)}%` : '—';
@@ -39,15 +36,14 @@ const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 // what each step says before it starts is in brief.js; its room is in rooms.js
 export const STEPS = [
   { id: 'A', name: BRIEFS.A.title, goal: BRIEFS.A.goal, room: 'orbit' },
-  { id: 'B', name: BRIEFS.B.title, goal: BRIEFS.B.goal, room: 'canyon' },
   { id: 'C', name: BRIEFS.C.title, goal: BRIEFS.C.goal, room: 'garden' },
   { id: 'D', name: BRIEFS.D.title, goal: BRIEFS.D.goal, room: 'neon' },
   { id: 'E', name: BRIEFS.E.title, goal: BRIEFS.E.goal, room: 'snow' },
   { id: 'F', name: BRIEFS.F.title, goal: BRIEFS.F.goal, room: 'lagoon' },
-];
+].map((s, i) => ({ ...s, letter: 'ABCDE'[i] }));
 // minutes per step, by Length
 const F_MINS = LADDER_SECS / 60;
-const LENGTHS = { short: [1, 1, 1, 1, 1, F_MINS], normal: [2, 1, 2.5, 2.5, 3, F_MINS], long: [3, 1, 3, 3, 3, F_MINS] };
+const LENGTHS = { short: [1, 1, 1, 1, F_MINS], normal: [2, 2.5, 2.5, 3, F_MINS], long: [3, 3, 3, 3, F_MINS] };
 
 // the dodging bot below Easy: slow, long predictable legs, lots of stops and mistakes, no fakes
 const EASY0 = { speed: 0.42, react: 0.45, leg: [0.6, 1.1], stops: 0.4, juke: 0, mistake: 0.5, stopToShoot: 0.35, fireDelay: 1.1 };
@@ -210,7 +206,7 @@ export class FullDrill {
     g.dress(s.room);
     this.ladder?.dispose(); this.ladder = null;
     this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; g.lockMove = false;
-    setWalls(g, { lane: s.id === 'B' }); // B: a sideways corridor so you can't circle the bot (D: free, slow tempos need room; A: its own ring)
+    setWalls(g, {}); // open arena (A has its own ring)
     g.player.spawn(...START, 180);
     this.ring?.dispose(); this.ring = s.id === 'A' ? new StopRing(g, this.score) : null; // already there while you read; puts you on its ring
     g.setCenter('', '');
@@ -219,11 +215,10 @@ export class FullDrill {
 
   begin() {
     const g = this.game, s = this.step, k = () => this.prog();
-    this.phase = 'run'; this.t0 = g.now; this.alarmAt = 0; this.score.begin();
+    this.phase = 'run'; this.t0 = g.now; this.score.begin();
     g.setCenter('', '');
     const base = { reps: Infinity, quiet: true, startGap: 0.4 };
     if (s.id === 'A') this.ring.begin();
-    if (s.id === 'B') this.inner = new Drill(g, 'evade', { ...base, lane: true, botAim: 'neck', botFire: { len: [2, 5], pause: 0.35 }, limit: Infinity, params: () => BOT_PRESETS.medium, levelName: () => 'Medium' });
     if (s.id === 'C') { this.inner = new Drill(g, 'dodge', { ...base, limit: 4, level: () => lerpLevel(EASY0, LEVELS.hard, k()), levelName: () => `${Math.round(k() * 100)}%` }); g.lockMove = true; } // C: you can't move, only aim
     if (s.id === 'D') {
       this.tempo = new Tempo(g, 35, 70, this.dur() * 0.75);
@@ -233,18 +228,17 @@ export class FullDrill {
       this.tempo.onSkip = () => { this.score.miss(0.5); if (!g.headless) g.sound._beep(120, 0.12, 0.3, 'sawtooth'); }; // no tap on a beat: half the combo
     }
     if (s.id === 'E') {
-      this.eK = this.ePeak = E_START;
+      this.eK = this.ePeak = E_START; this.eBad = 0;
       this.inner = new Drill(g, 'duel', { ...base, limit: 4, fireGap: () => 0.6, level: () => duelLevel(this.eK), params: () => duelParams(this.eK), levelName: () => `${duelName(this.eK)} (${Math.round(this.eK * 100)}%)` });
     }
     if (s.id === 'F') this.ladder = new SprayLadder(g, { inFull: true, onBurst: (ok, n) => { if (ok) this.score.good(POINTS.F * n, { level: Math.min(3, n - 2) }); else this.score.miss(); } });
     // for the feedback page: each bot as [seconds into the step, result (1 kill / 0.5 body on tempo / 0 miss or time up /
     // -1 it killed you), ms to the headshot (D: or the body shot) or null, difficulty 0..1]
-    this.events = []; this.bLives = []; this.bRaw = []; this.bPts = 0; this.bShots = { good: 0, moving: 0, out: 0 }; this.bBuzzAt = -9; this.onCircle = this.ready = false;
+    this.events = [];
     if (this.inner) {
       const fin = this.inner.finish.bind(this.inner);
       this.inner.finish = (ok, label, extra = {}) => {
         this.events.push([+(g.now - this.t0).toFixed(2), extra.half ? 0.5 : ok ? 1 : extra.died ? -1 : 0, (ok || extra.half) && extra.t != null ? Math.round(extra.t * 1000) : null, +(s.id === 'E' ? this.eK : this.prog()).toFixed(2)]);
-        if (s.id === 'B') { this.bLives.push(this.bPts); this.bRaw.push(extra.t ?? 0); label = `${this.bPts} good bullets · ${label}`; this.bPts = 0; } // B: a death ends a life
         if (s.id === 'E') { this.eK = clamp01(this.eK + (ok ? E_WIN : -E_LOSE)); this.ePeak = Math.max(this.ePeak, this.eK); }
         // the points (D's are given shot by shot, in tempoShot)
         const S = this.score, at = this.over(this.inner.bots[0]);
@@ -266,54 +260,8 @@ export class FullDrill {
     if (this.phase !== 'run') return;
     this.inner?.tick();
     this.tempo?.tick(now); this.music?.tick(now, this.tempo.streak);
-    if (this.step.id === 'B') { this.alarm(now); this.circleTick(now); }
     if (this.ladder) { this.ladder.tick(); if (this.ladder.over) this.endStep(); return; } // its own clock
     if (now - this.t0 >= this.dur()) this.endStep();
-  }
-
-  // B: the circle around the bot: its centre, and how far a point is from it on your screen, in circle radii
-  circle() { const b = this.inner?.bots[0]; return b.headPos().clone().lerp(b.chestPos(), 0.5); }
-  offCircle(yaw, pitch) {
-    const c = this.circle(), eye = this.game.player.eyePos(), a = anglesTo(eye, c);
-    return Math.hypot(angleDiff(a.yaw, yaw), a.pitch - pitch) / (Math.atan(CIRCLE_R / Math.max(50, eye.distanceTo(c))) / D2R);
-  }
-  bLive() { return !!this.inner?.bots[0]?.alive && this.game.player.alive && this.inner.phase === 'live'; }
-  // B: are you on the circle, and stopped? (the circle's colour)
-  circleTick(now) {
-    const p = this.game.player, w = p.weapon;
-    this.onCircle = this.ready = false;
-    if (w.ammo < 5 && !w.def.melee) { if (w.reloading) w.reloadEnd = 0; w.ammo = w.def.mag; } // never empty
-    if (!this.bLive()) return;
-    this.onCircle = this.offCircle(p.yaw, p.pitch) <= 1;
-    this.ready = w.isAccurate(p.body);
-  }
-  // B: a bullet of yours: a point if you were stopped and it went through the circle. No limit on how you fire
-  circleShot(now, hit, info) {
-    const g = this.game;
-    if (!this.bLive()) return true;
-    const a = anglesTo(g.player.eyePos(), hit.point), inside = this.offCircle(a.yaw, a.pitch) <= 1;
-    const why = !info.accurate ? 'moving' : !inside ? 'out' : 'good';
-    this.bShots[why]++;
-    if (why === 'good') this.bPts++;
-    if (why === 'good') this.score.good(POINTS.B, { w: 0.2, level: -1 });
-    else this.bFlash = { text: why === 'moving' ? 'you were moving' : 'outside the circle', at: now };
-    if (!g.headless) {
-      if (why !== 'good' && now - this.bBuzzAt > 0.4) { this.bBuzzAt = now; g.sound._beep(170, 0.1, 0.35, 'sawtooth'); } // not on every bullet of a spray
-    }
-    return true;
-  }
-
-  // B: beeps faster and higher as the bot's crosshair closes on your head (silent beyond 8 head-widths)
-  alarm(now) {
-    const g = this.game, p = g.player, b = this.inner?.bots[0];
-    if (!b?.alive || !p.alive) return;
-    const eye = b.eyePos(), head = p.eyePos(), a = anglesTo(eye, head), dist = eye.distanceTo(head);
-    const err = Math.hypot(angleDiff(a.yaw, b.yaw), a.pitch - b.pitch), hw = 2 * Math.atan(5 / Math.max(50, dist)) / D2R;
-    const e = err / hw, danger = clamp01(1 - (e - 0.5) / 7.5);
-    this.danger = danger;
-    if (danger <= 0 || now < this.alarmAt) return;
-    if (!g.headless) g.sound._beep(500 + 900 * danger, 0.05, 0.12 + 0.25 * danger, 'square');
-    this.alarmAt = now + 0.4 - 0.33 * danger;
   }
 
   endStep() {
@@ -328,15 +276,7 @@ export class FullDrill {
     }
     if (this.ring) { Object.assign(r, this.ring.result()); this.ring.dispose(); this.ring = null; }
     if (this.events?.length) r.ev = this.events;
-    if (s.id === 'B') {
-      // lifePts: points of each life; lives: how long each lasted (s)
-      const pts = [...this.bLives], raw = [...this.bRaw];
-      if (this.inner.rep && g.player.alive) { pts.push(this.bPts); raw.push(g.now - this.inner.rep.t0); } // the life still going when time ran out
-      r.lifePts = pts; r.best = Math.max(0, ...pts); r.points = pts.reduce((a, v) => a + v, 0); r.avgPts = avg(pts); r.my = this.bShots;
-      r.deaths = set.length; r.lives = raw.map(x => +x.toFixed(2)); r.longest = Math.max(0, ...raw); r.avgLife = avg(raw);
-      const shots = set.flatMap(x => x.shots || []).concat(this.inner.rep?.shots || []);
-      r.shots = shots.length; r.hits = shots.filter(x => x.part).length;
-    } else if (this.inner) {
+    if (this.inner) {
       r.reps = set.length; r.wins = set.filter(x => x.ok).length; r.half = set.filter(x => x.half).length;
       r.deaths = set.filter(x => x.died).length;
       const half = Math.floor(set.length / 2);
@@ -346,13 +286,13 @@ export class FullDrill {
       r.caught = set.flatMap(x => [...(x.prev || []), x]).filter(x => x.window).length;
       r.mistakes = set.reduce((a, x) => a + (x.mistakes || 0), 0);
     }
-    if (s.id === 'E') { r.peak = +this.ePeak.toFixed(2); r.last = +this.eK.toFixed(2); } // bot level reached
+    if (s.id === 'E') { r.peak = +this.ePeak.toFixed(2); r.last = +this.eK.toFixed(2); r.moving = this.eBad; } // bot level reached
     if (s.id === 'D') r.free = true; // no time limit per bot
     if (this.ladder) { Object.assign(r, this.ladder.result()); this.ladder.dispose(); this.ladder = null; }
     r.score = this.score.step;
     this.results[s.id] = r;
     this.inner?.dispose(); this.inner = null;
-    this.tempo?.dispose(); this.tempo = this.music = null; this.danger = 0;
+    this.tempo?.dispose(); this.tempo = this.music = null;
     if (g.headless) { this.phase = 'between'; this.until = g.now + 5; return; }
     g.sound._beep(880, 0.12, 0.35, 'triangle'); setTimeout(() => g.sound._beep(1320, 0.25, 0.35, 'triangle'), 110);
     if (this.idx < STEPS.length - 1) { this.idx++; this.intro({ name: s.name, ...sumUp(s.id, r) }); return; }
@@ -392,7 +332,7 @@ export class FullDrill {
   dispose() {
     if (this.phase !== 'done' && this.phase !== 'over') this.save(true); // quit midway: keep the steps you finished
     this.ladder?.dispose(); this.ladder = null; this.ring?.dispose(); this.ring = null;
-    this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; this.music = null; this.timerEl?.remove(); this.timerEl = null; this.ringEl?.remove(); this.ringEl = null; this.nameEl?.remove(); this.nameEl = null; this.score.dispose(); this.done = true; }
+    this.inner?.dispose(); this.inner = null; this.tempo?.dispose(); this.tempo = null; this.music = null; this.timerEl?.remove(); this.timerEl = null; this.nameEl?.remove(); this.nameEl = null; this.score.dispose(); this.done = true; }
 
   // events from main.js
   onShot(now, hit, info) {
@@ -400,8 +340,12 @@ export class FullDrill {
     if (this.ring) return this.ring.onShot(now, hit, info);
     if (this.ladder) return this.ladder.onShot(now, hit);
     if (this.step.id === 'D') return this.tempoShot(now, hit, info);
-    if (this.step.id === 'B') return this.circleShot(now, hit, info);
     if (!this.inner) return true;
+    // E: fired before you stopped: red screen, no combo, fewer points, and the bullet hits nothing. The duel goes on
+    if (this.step.id === 'E' && this.inner.phase === 'live' && !info.accurate) {
+      this.eBad++; hit.bot = null; hit.group = null; // (main.js shows no hitmarker either)
+      this.score.fail(this.game.player.body.onGround ? `You shot while moving (${Math.round(info.speed)} u/s)` : 'You shot in the air', POINTS.lose.E);
+    }
     // E: a body hit scores a little (only a headshot wins)
     if (this.step.id === 'E' && this.inner.phase === 'live' && !this.inner.rep.hidden && hit.group !== 'head' && this.inner.bots.includes(hit.bot)) this.score.good(POINTS.Edmg, { k: 1 + 2 * this.eK, w: 0, at: this.over(hit.bot), word: 'hit' });
     return this.inner.onShot(now, hit, info);
@@ -439,36 +383,6 @@ export class FullDrill {
     el.style.display = ''; el.style.transform = `translate(${p[0]}px, ${p[1]}px) translate(-50%, -100%)`;
   }
 
-  // B: the circle around the bot: green = shoot now, yellow = you're on it but still moving,
-  // red dashes = you're off it. Under it: this life's good bullets and what your last shot did
-  drawRing() {
-    const g = this.game;
-    if (g.headless || typeof document === 'undefined') return;
-    const menu = document.getElementById('menu')?.classList.contains('hidden') === false;
-    const show = this.phase === 'run' && this.step.id === 'B' && this.bLive() && !menu;
-    let el = this.ringEl;
-    if (!show) { if (el) el.style.display = 'none'; return; }
-    if (!el) {
-      el = this.ringEl = document.createElement('div');
-      el.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:6;border-radius:50%;box-sizing:border-box;font:700 15px system-ui,sans-serif;text-shadow:0 1px 2px #000';
-      el.innerHTML = '<div style="position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:6px;white-space:nowrap;text-align:center"><div class="lbl"></div><div class="fl"></div></div>';
-      document.body.appendChild(el);
-    }
-    const cam = g.camera, c = this.circle(), v = c.clone().project(cam);
-    const cw = g.canvas.clientWidth, ch = g.canvas.clientHeight, rect = g.canvas.getBoundingClientRect();
-    const rpx = (CIRCLE_R / Math.max(50, cam.position.distanceTo(c)) / Math.tan(cam.fov * D2R / 2)) * ch / 2;
-    const x = rect.left + (v.x + 1) / 2 * cw, y = rect.top + (1 - v.y) / 2 * ch;
-    const go = this.onCircle && this.ready, col = go ? '#7dff9a' : this.onCircle ? '#ffd34d' : '#ff6b6b';
-    el.style.display = v.z > 1 ? 'none' : ''; // behind you
-    el.style.width = el.style.height = `${2 * rpx}px`;
-    el.style.transform = `translate(${x - rpx}px, ${y - rpx}px)`;
-    el.style.border = `${go ? 4 : 3}px ${this.onCircle ? 'solid' : 'dashed'} ${col}`;
-    el.style.boxShadow = go ? '0 0 14px rgba(125,255,154,.5)' : 'none';
-    const lbl = el.querySelector('.lbl'), fl = el.querySelector('.fl'), f = this.bFlash, on = f && g.now - f.at < 0.7;
-    lbl.textContent = `${this.bPts} bullet${this.bPts === 1 ? '' : 's'}`; lbl.style.color = '#fff';
-    fl.textContent = on ? f.text : ''; fl.style.color = f?.ok ? '#7dff9a' : '#ff7070';
-  }
-
   // C, E: a bar under the crosshair that empties as your time to shoot this bot runs out (red in the last second)
   drawTimer(now) {
     if (this.game.headless || typeof document === 'undefined') return;
@@ -493,17 +407,13 @@ export class FullDrill {
     const g = this.game, now = g.now, s = this.step;
     const left = this.ladder ? this.ladder.left() : this.phase === 'run' ? Math.max(0, this.dur() - (now - this.t0)) : this.dur();
     let live = '';
-    this.score.draw(); this.drawName(); this.drawTimer(now); this.drawRing(); this.ring?.draw(now, this.phase === 'run');
+    this.score.draw(); this.drawName(); this.drawTimer(now); this.ring?.draw(now, this.phase === 'run');
     if (this.phase === 'run') {
       if (this.ladder) { this.ladder.drawSign(); live += `<div>${this.ladder.line()}</div>`; }
       if (this.ring) live += `<div>${this.ring.line()}</div>`;
       if (this.tempo) { live += `<div>${this.tempo.line(now)}</div>`; this.tempo.draw(now); }
       const set = this.inner?.set || [];
-      if (s.id === 'B') {
-        const d = this.danger || 0;
-        live += `<div>Good bullets <b>${this.bPts}</b> · best life ${Math.max(this.bPts, ...this.bLives)} · deaths ${set.length} · health ${Math.max(0, Math.ceil(g.player.health))}</div>
-          <div>Danger <span style="display:inline-block;width:120px;height:8px;background:#333;vertical-align:middle"><span style="display:block;height:8px;width:${Math.round(120 * d)}px;background:${d > 0.7 ? '#ff6b6b' : '#f0a63a'}"></span></span></div>`;
-      } else if (this.inner) {
+      if (this.inner) {
         const r = this.inner.rep, ok = set.filter(x => x.ok).length;
         let rep = '';
         if (r && this.inner.phase === 'live') {
@@ -511,7 +421,7 @@ export class FullDrill {
           else if (r.missedAt != null) rep = '<span class="no">Out of bullets</span>';
           else { const l = Math.max(0, r.limit - (now - r.t0)), nf = g.player.weapon.nextFire - now; rep = `${Number.isFinite(l) ? `${l.toFixed(1)} s` : ''}${s.id === 'E' && nf > 0 ? ` · next shot in ${nf.toFixed(1)} s` : ''}`; }
         }
-        live += `<div>${s.id === 'E' ? 'Won' : 'Kills'} <b>${ok} / ${set.length}</b>${this.inner.levelName ? ` · bot ${this.inner.levelName()}` : ''}${rep ? ` · ${rep}` : ''}</div>`;
+        live += `<div>${s.id === 'E' ? 'Won' : 'Kills'} <b>${ok} / ${set.length}</b>${this.inner.levelName ? ` · bot ${this.inner.levelName()}` : ''}${rep ? ` · ${rep}` : ''}${s.id === 'E' ? ` · bad strafes ${this.eBad}` : ''}</div>`;
         const last = this.inner.recent[0];
         if (last) live += `<div class="${last.ok ? 'ok' : 'no'}">${last.ok ? '✓' : '✗'} ${last.label}</div>`;
       }
@@ -535,8 +445,10 @@ const MAIN = {
 };
 const history = () => { try { return JSON.parse(localStorage.getItem('fullHist') || '[]'); } catch { return []; } };
 const top = (a) => (a.length ? Math.max(...a) : null);
+// a run's points. Older runs had a step B, left out so they compare with today's
+export const runTotal = (x) => (x.score == null ? null : x.score - (x.results?.B?.score || 0));
 // your best total over whole runs of this length
-function bestTotal(len) { return top(history().filter((x) => x.score != null && !x.partial && x.len === len && STEPS.every((s) => x.results?.[s.id])).map((x) => x.score)); }
+function bestTotal(len) { return top(history().filter((x) => x.score != null && !x.partial && x.len === len && STEPS.every((s) => x.results?.[s.id])).map(runTotal)); }
 // points, compared with your best on this step at the same length
 function sumUp(id, r) {
   const [get, say] = MAIN[id], v = get(r), best = top(history().map((x) => x.results?.[id]).filter((x) => x && x !== r && x.score != null && x.mins === r.mins).map((x) => x.score));
@@ -550,7 +462,7 @@ export function showFullReport() {
   const el = document.getElementById('full-report');
   if (!el) return;
   let hist = []; try { hist = JSON.parse(localStorage.getItem('fullHist') || '[]'); } catch { /* ignore */ }
-  if (!hist.length) { el.innerHTML = '<p class="note">No results yet. Press Play: about 13 minutes (Normal).</p>'; return; }
+  if (!hist.length) { el.innerHTML = '<p class="note">No results yet. Press Play: about 12 minutes (Normal).</p>'; return; }
   const h = hist[0], R = h.results;
   const rows = STEPS.filter(s => R[s.id]).map(s => {
     const r = R[s.id];
@@ -566,16 +478,13 @@ export function showFullReport() {
       if (s.id === 'D') detail = `headshots ${r.wins} · body shots (½) ${r.half || 0} · <b>${perMin(r)}</b> kills a minute (body = ½)<br>` + detail;
     } else if (s.id === 'F') {
       detail = ladderLine(r);
-    } else if (s.id === 'B') {
-      detail = r.best != null ? `best life <b>${r.best} good bullets</b> · ${r.points} in all · ${r.deaths} deaths · longest life ${r.longest.toFixed(1)} s · its hit rate ${pct(r.hits, r.shots)}<br><span class="k">your shots: ${r.my.good} good · ${r.my.moving} while moving ${r.my.still ? `· ${r.my.still} without a strafe ` : ''}· ${r.my.out} outside the circle</span>`
-        : `longest life <b>${r.longest.toFixed(1)} s</b> · average ${r.avgLife?.toFixed(1) ?? '—'} s · ${r.deaths} deaths · its hit rate ${pct(r.hits, r.shots)}`;
     } else {
-      detail = `${s.id === 'E' ? 'won' : 'kills'} <b>${r.wins} / ${r.reps}</b> (${pct(r.wins, r.reps)}) · first half ${r.firstHalf[0]} / ${r.firstHalf[1]}, second half${r.peak != null ? '' : ' (harder)'} ${r.secondHalf[0]} / ${r.secondHalf[1]}${r.peak != null ? ` · bot level reached <b>${duelName(r.peak)} (${Math.round(r.peak * 100)}%)</b>` : ''}${r.time != null ? ` · ${Math.round(r.time * 1000)} ms to the headshot` : ''}${r.mistakes ? ` · shots during its mistakes ${r.caught} / ${r.mistakes}` : ''}${s.id === 'E' ? ` · deaths ${r.deaths}` : ''}`;
+      detail = `${s.id === 'E' ? 'won' : 'kills'} <b>${r.wins} / ${r.reps}</b> (${pct(r.wins, r.reps)}) · first half ${r.firstHalf[0]} / ${r.firstHalf[1]}, second half${r.peak != null ? '' : ' (harder)'} ${r.secondHalf[0]} / ${r.secondHalf[1]}${r.moving != null ? ` · bad strafes ${r.moving}` : ''}${r.peak != null ? ` · bot level reached <b>${duelName(r.peak)} (${Math.round(r.peak * 100)}%)</b>` : ''}${r.time != null ? ` · ${Math.round(r.time * 1000)} ms to the headshot` : ''}${r.mistakes ? ` · shots during its mistakes ${r.caught} / ${r.mistakes}` : ''}${s.id === 'E' ? ` · deaths ${r.deaths}` : ''}`;
     }
-    return `<tr><td><b>${s.id}</b> ${s.name}<br><span class="k">${r.mins} min${r.score != null ? ` · <b>${num(r.score)}</b> points` : ''}</span></td><td>${detail}</td></tr>`;
+    return `<tr><td><b>${s.letter}</b> ${s.name}<br><span class="k">${r.mins} min${r.score != null ? ` · <b>${num(r.score)}</b> points` : ''}</span></td><td>${detail}</td></tr>`;
   }).join('');
-  const past = hist.slice(0, 6).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${x.score != null ? num(x.score) : '—'}</td>${STEPS.map(s => { const r = x.results[s.id]; if (!r) return '<td>—</td>'; return `<td>${s.id === 'A' ? (r.ring ? (r.ring.hits / r.mins).toFixed(1) : '—') : s.id === 'B' ? (r.best != null ? r.best : '—') : s.id === 'D' ? perMin(r) : s.id === 'F' ? r.passed ?? '—' : pct(r.wins + 0.5 * (r.half || 0), r.reps)}</td>`; }).join('')}</tr>`).join('');
-  el.innerHTML = `<div class="ac-report"><div class="k">${new Date(h.date).toLocaleString()} · sensitivity ${(+h.sens).toFixed(2)} · ${h.len}${h.score != null ? ` · <b>${num(h.score)} points</b>` : ''}</div>
+  const past = hist.slice(0, 6).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${x.score != null ? num(runTotal(x)) : '—'}</td>${STEPS.map(s => { const r = x.results[s.id]; if (!r) return '<td>—</td>'; return `<td>${s.id === 'A' ? (r.ring ? (r.ring.hits / r.mins).toFixed(1) : '—') : s.id === 'D' ? perMin(r) : s.id === 'F' ? r.passed ?? '—' : pct(r.wins + 0.5 * (r.half || 0), r.reps)}</td>`; }).join('')}</tr>`).join('');
+  el.innerHTML = `<div class="ac-report"><div class="k">${new Date(h.date).toLocaleString()} · sensitivity ${(+h.sens).toFixed(2)} · ${h.len}${h.score != null ? ` · <b>${num(runTotal(h))} points</b>` : ''}</div>
     <table class="ac-t" style="margin-top:6px">${rows}</table>
-    <table class="ac-t" style="margin-top:8px"><tr class="k"><td>Recent</td><td>Score</td><td>A hits / min</td><td>B best life</td><td>C kills</td><td>D kills / min</td><td>E won</td><td>F bursts</td></tr>${past}</table></div>`;
+    <table class="ac-t" style="margin-top:8px"><tr class="k"><td>Recent</td><td>Score</td><td>A hits / min</td><td>B kills</td><td>C kills / min</td><td>D won</td><td>E bursts</td></tr>${past}</table></div>`;
 }

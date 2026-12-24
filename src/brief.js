@@ -10,10 +10,6 @@ export const BRIEFS = {
     ['Do', 'One strafe the way the arrow points, one stop, one bullet through the gap.'],
     ['Never', 'Shoot while moving, move again after your stop, or miss. You lose points and start that move again.'],
     ['Then', 'The gap moves, sometimes only a little, and gets narrower. Chain clean ones for the combo.']] },
-  B: { title: 'Shoot under fire', goal: 'Stay alive, and still find the time to shoot.', rows: [
-    ['Do', 'Dodge the bot\'s aim, then stop for an instant and shoot inside the circle around it.'],
-    ['Counts', 'Every bullet fired while stopped scores. Dying ends your combo.'],
-    ['Listen', 'The beeps speed up as its crosshair closes on your head.']] },
   C: { title: 'Headshot the dodger', goal: 'Hit a head that won\'t stay still.', rows: [
     ['Do', 'You can\'t move, only aim. One bullet and 4 seconds to headshot Connard.'],
     ['Counts', 'Headshots only, and quick ones score more. He dodges badly at first, then better and better.'],
@@ -24,7 +20,7 @@ export const BRIEFS = {
     ['Then', 'The beat never stops and gets faster. Kill a bot and the next one is already there.']] },
   E: { title: 'Peek duel', goal: 'Win the peek against someone who shoots back.', rows: [
     ['Do', 'The bot comes out from behind a wall or a box. Keep moving, stop, headshot it within 4 seconds.'],
-    ['Counts', 'Duels won, plus a little for body hits. One shot every 0.6 s: the tick says you\'re ready.'],
+    ['Counts', 'Duels won, plus a little for body hits. Shoot before you\'ve stopped and the bullet doesn\'t count and costs you points: wait for the tick.'],
     ['Then', 'Each win makes it harder, each loss a bit easier.']] },
   F: { title: 'Burst control', goal: 'Control the bursts you really use in a match.', rows: [
     ['Do', 'Fire the number of bullets written above the target. Hold until the last one.'],

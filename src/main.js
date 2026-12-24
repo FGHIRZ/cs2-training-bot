@@ -113,6 +113,7 @@ class Player {
 class Game {
   constructor() {
     this.settings = merge(structuredClone(DEFAULT_SETTINGS), this.loadStored());
+    if (this.settings.fullStart === 'B') this.settings.fullStart = 'A'; // a Full drill step that's gone
     if (this.settings.stretch === true) this.settings.stretch = '4:3'; // it was a checkbox
     this.canvas = $('view');
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });

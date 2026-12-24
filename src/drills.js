@@ -74,7 +74,7 @@ export function setWalls(g, { lane = false, gap = false } = {}) {
 
 export class Drill {
   // opts (the Full drill, fulldrill.js): reps (Infinity: no end of set), limit (s per rep), level() / params() /
-  // levelName() (difficulty ramps), stay (dodge: you keep your place from bot to bot), multi (dodge: misses don't end the rep), lane / gap (walls), quiet, startGap
+  // levelName() (difficulty ramps), stay (dodge: you keep your place from bot to bot), multi (dodge: misses don't end the rep), quiet, startGap
   constructor(game, kind, opts = {}) {
     this.game = game; this.kind = kind; this.info = DRILL_INFO[kind]; this.opts = opts;
     this.reps = opts.reps ?? (kind === 'dodge' || kind === 'duel' ? Math.max(5, +game.settings.drillReps || 20) : kind === 'evade' ? Math.max(3, +game.settings.evadeReps || 10) : this.info.reps);
@@ -85,7 +85,7 @@ export class Drill {
     const g = game;
     moveBox(g.mapGroup, 'peekWall', ...(kind === 'peek' ? WALL_AT : WALL_AWAY));
     // counter-strafe: shut the lane with invisible walls on the yellow lines (bullets go through); parked otherwise
-    setWalls(g, { lane: opts.lane ?? kind === 'strafe', gap: opts.gap ?? kind === 'duel' });
+    setWalls(g, { lane: kind === 'strafe', gap: kind === 'duel' });
     g.lockMove = false;
     if (kind === 'strafe') this.mk(0x7a8cff, true);
     if (kind === 'transfer') for (let i = 0; i < 3; i++) this.mk(0x7a8cff, true);
@@ -94,7 +94,7 @@ export class Drill {
       // it stands still (always accurate) and aims at your head
       const b = this.mk(0xc04040, false);
       b.drillMove = () => ({ wx: 0, wz: 0, speed: 0 });
-      b.lab = { intent: 'head', forcePart: opts.botAim || 'head', ...(opts.botFire ? { fire: opts.botFire } : {}) }; // opts.botAim: part it aims at; opts.botFire: { len, pause } forces its bursts
+      b.lab = { intent: 'head', forcePart: 'head' };
     }
     if (kind === 'dodge' || kind === 'duel') {
       const b = this.mk(0xd9822b, kind === 'dodge');

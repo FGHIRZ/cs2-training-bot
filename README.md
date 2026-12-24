@@ -88,15 +88,16 @@ score, your streak, the best streak and best set (saved in the browser) and the 
 - **Briefing window** (`src/brief.js`): before every exercise, and between the steps of the Full drill, a window says what to do and
   what counts (texts in `BRIEFS`), with the result of the step you just finished and your best. Nothing runs until you press
   `Space`; then a 3-2-1 countdown. The Full drill ends on a screen with every result.
-- **Rooms** (`src/rooms.js`): each step has its own place: A Orbit, B Sunset canyon, C Cherry garden, D Neon city, E Snow outpost,
-  F Blue lagoon. Each single exercise and duel map uses one too (`MODE_ROOM`, `MAP_ROOM`). Looks only: sky, light, textures and
+- **Rooms** (`src/rooms.js`): each step has its own place: A Orbit, B Cherry garden, C Neon city, D Snow outpost,
+  E Blue lagoon. Each single exercise and duel map uses one too (`MODE_ROOM`, `MAP_ROOM`). Looks only: sky, light, textures and
   scenery outside the walls; nothing collides or changes what bots see. Walls stay lighter than the bots so heads stand out.
-- **Full drill** (src/fulldrill.js; Length: Short 7 min, Normal about 13 min, Long 15 min; Start at A–F): six
+- **Full drill** (src/fulldrill.js; Length: Short 6 min, Normal about 12 min, Long 14 min; Start at A–E): five
   steps in a row, each ramping up.
+  The code and the saved runs use the steps' ids A, C, D, E, F (step B, Shoot under fire, was removed; older runs' totals are shown without it).
   **Score** (`src/score.js`), always shown on the right: points = base × difficulty (1 up to 3 as a step gets harder) × combo
   (x2 to x5 after 3, 6, 10 and 15 successes; a miss ends it). The bases (`POINTS`) make a minute of any step worth about as much at a
-  normal pace. Points pop where you hit, with dings that climb with the combo, up to coins and a jackpot. A bad strafe in A or D
-  gives a red screen, a buzzer, no combo and fewer points (A 100, D 25). Your best is compared per step and per length.
+  normal pace. Points pop where you hit, with dings that climb with the combo, up to coins and a jackpot. A bad strafe in A, C or D
+  gives a red screen, a buzzer, no combo and fewer points (A 100, C 25, D 100). Your best is compared per step and per length.
   **A** Stop at the gap (`src/stopring.js`): a sphere (40 u) in the middle, inside a thick cylinder (95 u) that hides it except
   through one gap, a channel you have to line up with. You're on a ring around it (360 u, 9 m away; you can't leave it). An arrow says which way to strafe; when
   the gap faces you, stop and shoot the sphere through it. The bullet must really go through the gap, and you must be
@@ -105,31 +106,27 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   narrows from 24 to 10 units wide over the step (about a head's width). Each gap is one strafe, one stop, one bullet: shooting while
   moving, moving again after the stop (holding the opposite key up to 0.15 s too long is fine), walking there, or missing is a fault: red screen, and you're put back
   where that move started after 0.8 s. A counter shows how many you've done clean in a row. No time limit per gap.
-  **B** Shoot under fire (always 1 minute): a Medium bot tracks your head (bursts of 2–5 aimed at your neck, 0.35 s between bursts), with
-  an alarm that beeps faster and higher as its crosshair closes in (silent beyond 8 head-widths), inside the strafe
-  lane (a sideways corridor: no circling it). You score by shooting inside the circle around it (45 units): every
-  bullet fired while stopped counts. The gun works as in a match: tap, burst or spray, no limit (and no reloads). Circle: green = shoot now,
-  yellow = on it but still moving, red dashes = off it. Dying ends your combo; the results also keep the good bullets of your best life.
-  **C** Headshot the dodger (you can't move, only aim; the bot is called Connard), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
-  **D** Headshots on the beat: a ring closes on your crosshair and meets the inner circle on each beat (35 → 70 BPM, green during
+  **B** Headshot the dodger (you can't move, only aim; the bot is called Connard), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
+  **C** Headshots on the beat: a ring closes on your crosshair and meets the inner circle on each beat (35 → 70 BPM, green during
   the ±250 ms window): strafe, stop and tap on it, while an easy dodging bot dodges in front of you; your taps can
   headshot it. Only taps on tempo and accurate count: a headshot is a kill (chime), a body or arm hit half a
   kill; off-tempo hits don't count. The points depend on the timing (±70 ms perfect, ±140 great) and pop at your crosshair for the tap, above the
   bot for the hit; a perfect headshot on a good combo is the jackpot. The beat never stops and you're never moved: when a bot dies the next one appears in
   front of you at once. A small tune follows the tempo (`src/music.js`: the big hit is the moment to shoot, two rising notes lead into it, a streak adds
   layers). A beat with no tap halves your combo.
-  **E** Peek duel (above, one shot every 0.6 s, accurate tick, 4 s per bot), adaptive: it starts between Medium and Hard
+  **D** Peek duel (above, one shot every 0.6 s, accurate tick, 4 s per bot), adaptive: it starts between Medium and Hard
   and goes up 7% each time you win, down 5% each time you lose (0% Medium, 50% Hard, 100% Pro; bot aim included).
-  **F** Burst control (below), always 2 minutes.
-  A time bar under the crosshair shows how long you have left for each bot in C and E.
+  A shot fired before you've stopped (or in the air) is a bad strafe: it hits nothing, even on the head, and the duel goes on.
+  **E** Burst control (below), always 2 minutes.
+  A time bar under the crosshair shows how long you have left for each bot in B and D.
   Results per step in the menu, and a **feedback page** (`results.html`, linked from the menu): for any run, the time
-  each gap took (A), every tap against the click (D) with what went wrong, points of each life (B), the time each bot took (D), each bot with
-  the success rate over time (C, E); then your progress across runs (hits a minute, good taps, points, average life, kills,
+  each gap took (A), every tap against the click (C) with what went wrong, the time each bot took (C), each bot with
+  the success rate over time (B, D); then your progress across runs (hits a minute, good taps, points, kills,
   duels won, bot level reached), spaced by
   date, with the change since your previous and first run, and a table of all runs. Each run (also one you quit
   midway: the steps you finished) is kept in the browser (last 100) and on disk in `research/demos/full/rNNN.json`
   (never overwritten); the page reads both (`GET /fullruns`, from this PC only), so clearing the browser loses nothing.
-- **Burst control** (`src/sprayladder.js`, also step F of the Full drill): sprays in the proportion you use them, each
+- **Burst control** (`src/sprayladder.js`, also step E of the Full drill): sprays in the proportion you use them, each
   extra bullet half as likely, from 2 bullets: 2 3 2 4 2 3 2 5… (`lengthAt()`: a new longest spray each time you've done twice as many,
   so about 8 bullets in a good run; 10 at most). Every bullet must land inside the lit ring (`RINGS`: 2–3 bullets 2.5 u,
   4–6 4 u, 7–10 6 u, 10 m away: too small to pass from 3 bullets on without following the recoil), then the target moves (at least 6°); a fail or letting go early retries on the

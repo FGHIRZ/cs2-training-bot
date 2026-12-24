@@ -159,10 +159,10 @@ export function initMenu(game) {
 
   for (const el of document.querySelectorAll('input[name=mode]')) {
     el.checked = el.value === s.mode;
-    // the strip on each tile: the sky of the room it plays in (Full drill: all six)
+    // the strip on each tile: the sky of the room it plays in (Full drill: all of them)
     const map = { duel: s.map, bomb: s.bombMap, spray: 'range', strafe: 'range', aimtest: 'aimrange', spec: s.specMap, online: 'yard' }[el.value];
     el.parentElement.style.setProperty('--sky', el.value === 'd-full'
-      ? `linear-gradient(90deg, ${STEPS.map((x, i) => `${ROOMS[x.room].accent} ${(i / 6 * 100).toFixed(1)}% ${((i + 1) / 6 * 100).toFixed(1)}%`).join(', ')})`
+      ? `linear-gradient(90deg, ${STEPS.map((x, i) => `${ROOMS[x.room].accent} ${(i / STEPS.length * 100).toFixed(1)}% ${((i + 1) / STEPS.length * 100).toFixed(1)}%`).join(', ')})`
       : roomGradient(roomFor(el.value, map)));
     el.addEventListener('change', () => { s.mode = el.value; game.saveSettings(); showForMode(); });
   }
