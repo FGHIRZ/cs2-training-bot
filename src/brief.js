@@ -26,30 +26,11 @@ export const BRIEFS = {
     ['Do', 'Fire the number of bullets written above the target. Hold until the last one.'],
     ['Counts', 'Every bullet must land inside the lit ring. Longer bursts score more.'],
     ['Then', 'The target moves once you pass. Mostly 2 to 4 bullets, now and then more.']] },
-  strafe: { title: 'Counter-strafe', goal: 'Stop before you shoot.', rows: [
-    ['Do', 'Strafe between the yellow lines. When a target pops up, stop and tap it.'],
-    ['Counts', 'Only your first shot: it must hit, and you must have stopped. Sets of 20.']] },
-  peek: { title: 'Jiggle peek', goal: 'Beat someone who holds your corner.', rows: [
-    ['Do', 'Show yourself for an instant so the bot shoots and misses. Then peek right after its shot and kill it.'],
-    ['Counts', 'Kills. Its bullets do real damage. Sets of 10.']] },
-  transfer: { title: 'Spray transfer', goal: 'Move one spray from enemy to enemy.', rows: [
-    ['Do', 'Hold Mouse1 and kill all three targets without letting go.'],
-    ['Counts', 'Triple kills in a single spray. Sets of 10.']] },
-  evade: { title: 'Dodge bullets', goal: 'Make yourself hard to hit.', rows: [
-    ['Do', 'You can\'t shoot. Strafe, change direction, crouch and jump until the time runs out.'],
-    ['Counts', 'Rounds you survive. The results show which moves it hits.']] },
-  check: { title: 'Aim check', goal: 'Find out where your tracking breaks.', rows: [
-    ['Do', 'Keep your crosshair on the bot\'s head while it moves. No shooting, no moving.'],
-    ['Time', 'About 3 minutes. Your report is in the menu at the end.']] },
   sens: { title: 'Sensitivity finder', goal: 'Find the sensitivity you track best with.', rows: [
     ['Do', 'Keep your crosshair on the bot\'s head. The sensitivity changes between trials, without telling you.'],
     ['Tip', 'Use the 2 seconds before it moves to get the feel. The first trial is a warm-up.'],
     ['Time', 'About 6 minutes.']] },
 };
-// alone, these two have their own limits
-BRIEFS.dodge = { ...BRIEFS.C, rows: [['Do', 'You have one bullet for each bot. Headshot it before the time runs out.'], ['Counts', 'Headshots only. The results show where your misses went.'], ['Tip', 'Wait for its mistake: it freezes, or reacts too late.']] };
-BRIEFS.duel = { ...BRIEFS.E, rows: [['Do', 'The bot comes out from behind a wall or a box. Keep moving, stop, headshot it before the time runs out.'], ['Counts', 'Duels won. Unlimited bullets, but one shot a second.']] };
-
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 export class Briefing {

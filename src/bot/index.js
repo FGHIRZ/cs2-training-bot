@@ -151,7 +151,7 @@ export class Bot {
     this.weapon.update(dt, now, this.body);
 
     // ---- perception & reaction
-    const hostile = !this.passive && this.role !== 'strafe' && tgt.alive && !g.frozen; // passive: aim-test targets
+    const hostile = !this.passive && this.role !== 'strafe' && tgt.alive && !g.frozen; // passive: exercise targets
     const sees = hostile && per.canSee(tgt);
     if (hostile) per.record(now, tgt, sees);
     // movement prediction for the overlay (Aim calibration draws it); the aim itself uses it through perceived()
@@ -194,7 +194,7 @@ export class Bot {
       const b = this.behavior.tick(this, now, dt);
       m = b.move;
       if (b.aim && !sees && now >= this.focusUntil) this.preaimPoint.copy(b.aim);
-    } else m = this.drillMove ? this.drillMove(this, now, sees) : moveIntent(this, now, sees); // drillMove: Exercises (drills.js)
+    } else m = this.drillMove ? this.drillMove(this, now, sees) : moveIntent(this, now, sees); // drillMove: exercises (drills.js, senscal.js)
     this.body.duckTick(!!m.crouch || !!this.lab?.crouch || !!this.usingBomb, dt); // usingBomb: kneels to plant / defuse (main.js) // lab.crouch: research/ experiments, stays crouched
     // the walk key (linear moving-inaccuracy curve) for every bot, like the player: explicit when the move says so,
     // otherwise any move at or below the CS2 walk speed (0.52 × weapon max speed)

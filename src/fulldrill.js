@@ -1,4 +1,4 @@
-// Full drill (Exercises → Full drill): five steps in a row, each a few minutes, each getting harder as it goes.
+// Full drill: five steps in a row, each a few minutes, each getting harder as it goes.
 //
 // The letters here and in the code are the steps' ids, which saved runs use. There's no B any more (Shoot under fire,
 // removed); on screen the steps are lettered A to E in order (`letter`).
@@ -15,7 +15,7 @@
 //   F  Burst control (sprayladder.js). Short sprays often, long ones rarely; always 2 minutes.
 //
 // Every step scores points on one scale, with a combo (score.js).
-// Each step reuses the exercise engine (drills.js Drill, with opts) or the Tempo judge below. At the end: results
+// C, D and E share the dodging bot (drills.js); D adds the Tempo judge below. At the end: results
 // per step in the menu, saved to research/demos/full/rNNN.json.
 import { Drill, LEVELS, setWalls } from './drills.js';
 import { SprayLadder, LADDER_SECS, ladderLine } from './sprayladder.js';
@@ -217,7 +217,7 @@ export class FullDrill {
     const g = this.game, s = this.step, k = () => this.prog();
     this.phase = 'run'; this.t0 = g.now; this.score.begin();
     g.setCenter('', '');
-    const base = { reps: Infinity, quiet: true, startGap: 0.4 };
+    const base = { startGap: 0.4 };
     if (s.id === 'A') this.ring.begin();
     if (s.id === 'C') { this.inner = new Drill(g, 'dodge', { ...base, limit: 4, level: () => lerpLevel(EASY0, LEVELS.hard, k()), levelName: () => `${Math.round(k() * 100)}%` }); g.lockMove = true; } // C: you can't move, only aim
     if (s.id === 'D') {
@@ -231,7 +231,7 @@ export class FullDrill {
       this.eK = this.ePeak = E_START; this.eBad = 0;
       this.inner = new Drill(g, 'duel', { ...base, limit: 4, fireGap: () => 0.6, level: () => duelLevel(this.eK), params: () => duelParams(this.eK), levelName: () => `${duelName(this.eK)} (${Math.round(this.eK * 100)}%)` });
     }
-    if (s.id === 'F') this.ladder = new SprayLadder(g, { inFull: true, onBurst: (ok, n) => { if (ok) this.score.good(POINTS.F * n, { level: Math.min(3, n - 2) }); else this.score.miss(); } });
+    if (s.id === 'F') this.ladder = new SprayLadder(g, { onBurst: (ok, n) => { if (ok) this.score.good(POINTS.F * n, { level: Math.min(3, n - 2) }); else this.score.miss(); } });
     // for the feedback page: each bot as [seconds into the step, result (1 kill / 0.5 body on tempo / 0 miss or time up /
     // -1 it killed you), ms to the headshot (D: or the body shot) or null, difficulty 0..1]
     this.events = [];
@@ -371,8 +371,8 @@ export class FullDrill {
     return true;
   }
   over(bot) { const v = bot.headPos().clone(); v.y += 14; return v; } // just above its head
-  onKill(bot, head) { this.inner?.onKill(bot, head); }
-  onBotShot(bot, hit) { this.inner?.onBotShot(bot, hit); }
+  onKill() {}
+  onBotShot() {}
 
   // C: his name above his head
   drawName() {

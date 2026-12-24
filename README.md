@@ -44,52 +44,23 @@ Then open http://localhost:8124 and click **Play**. Mouse capture uses raw input
   - **Sounds:** each draw/reload clip carries its CS2 SoundEvents at their clip times, extracted into `index.json → weaponEvents` and queued in game time: AK-47 `WeaponMove1` / `Draw` / `BoltPull_Q` (draw), `Clipout` 0.151 s, `Clipin` 0.438 s, `AddAmmo` 0.452 s, `BoltPull` 0.658 s (reload); M4A4 `Draw` / `BoltForward_Q` / `BoltBack_Q` (draw), `Clipout` 0.141 s, `Clipin` 0.38 s, `AddAmmo` 0.446 s, `ClipHit` 0.652 s (reload); Desert Eagle `Draw` (draw), `Clipout`, `Clipin`, `AddAmmo`, `Slideback`, `Slideforward` (reload; different order for the empty reload). Insignificant inspect clicks (volume 0.01) are left out.
 - **Knife (`WEAPONS.knife` / `melee` in `src/config.js`, `WeaponState` melee timers in `src/weapon.js`):** take it out with `V` (toggle back to the previous weapon) or `3`; `Q` still swaps to the last weapon. **Movement:** 250 u/s (vdata `m_flMaxSpeed`; AK-47 215), walk 130, crouch-walk 85 — the same stance caps and `Body.simulate` as the guns. **Attacks** (`CKnife::SwingOrStab`): Mouse1 slash, 48 u reach — 40 damage front, 25 on a quick follow-up swing, 90 from behind; Mouse2 stab, 32 u reach — 65 front, 180 from behind (instant kill). A hit is a backstab when `dot(victim forward, attacker→victim) > 0.475`. Next attack: slash 0.4 s miss / 0.5 s hit (the other button 0.5 s); stab 1.0 s miss / 1.1 s hit; a slash is a full-damage "first swing" again once 0.4 s have passed after the last slash's delay (0.8 / 0.9 s gap). Damage goes through the same `computeDamage` (headshot ×4, stomach ×1.25, legs ×0.75, kevlar ×0.85 from vdata `m_flArmorRatio` 1.7, no range falloff), so an armoured front slash does 34, a backstab 153, a helmet headshot slash 136. Draw/deploy time 1.0 s (vdata `m_flDeployDuration` = length of CS2's `draw_knife` viewmodel clip; attacks are blocked until it finishes). A knife hit also applies the victim's flinch; HUD shows `Knife —`. **First-person viewmodel (`src/viewmodel.js`):** CS2's real knife viewmodel — the agent's first-person arms re-skinned by bone name onto CS2's viewmodel skeleton (`animation/skeletons/characters/viewmodel`, 56 bones), the knife mesh on its `wpn` bone, animated by CS2's own `_default_knife` clips: `idle_knife` loop, `draw_knife` when pulled out, and `light_/heavy_` + `miss1/2` / `hit1/2` / `backstab` for slashes and stabs (alternating swing variants). The old hand-framed arms / box knife remain only as fallback if those assets are missing. The knife sounds are CS2's `Weapon_Knife.*` events, and online play syncs the weapon id (`knife`) and melee swings/hits (other clients hear the swing / hit / wall sound, no tracer).
 
-### Exercises (`src/drills.js`, Drill arena in `src/maps.js`)
+### Exercises (Drill arena in `src/maps.js`)
 
-Play → **Exercises**: short scored drills in sets. Each rep ends ✓ or ✗ with the reason; the HUD shows the set's
-score, your streak, the best streak and best set (saved in the browser) and the last reps.
-- **Aim check** (`src/aimcheck.js`, about 3 min, movement locked, no shooting): a diagnosis, not a drill. Keep your
-  crosshair on a bot's head through 24 segments of 5 s: 8 kinds of movement (runs, short / long / random ADAD, walk
-  strafes, crouch spam, jump strafes, run-stop-run, all with the real movement physics) x 3 ranges (6 / 15 / 30 m),
-  placed up to 25° either side of centre. The report: time on the head by movement and range; by the direction the
-  head moves (how far behind, error, stalls = the crosshair stops while the head moves, the wrist blocking);
-  overshoot and turn-back time at direction changes; settle time when it stops; height error on crouches and jumps;
-  error by where your crosshair is (your hand on the pad: a cranky angle). Up to 8 findings in plain words, compared
-  with your previous check. Kept in the browser (last 10); the raw recording also goes to `research/demos/aimcheck/`
-  when served by `serve.py`.
-- **Sensitivity finder** (`src/senscal.js`, about 6 min): the Aim check's tracking task, but each trial secretly uses
+Two of them: the **Full drill**, the training itself, and the **Sensitivity finder**, a tool on the side. (The single
+exercises they grew out of were prototypes and are gone; git history has them.)
+- **Sensitivity finder** (`src/senscal.js`, about 6 min): movement locked, no shooting,
+  keep your crosshair on a moving bot's head. Each trial secretly uses
   your sensitivity times a multiplier. An unscored warm-up trial; round 1: 0.6x / 0.77x / 1x / 1.3x / 1.6x, each with
   all six movements (walk strafes, run-stop-run, long ADAD, runs, crouch spam, jump strafes), shuffled; round 2: 3
   values around the best plus 1x again. Score = the average of time within a head-width and smoothness (crosshair
   speed matching the head's on steady strafes). How hard each movement is and the drift over the test (warming up)
   are fitted and taken out; a smoothed curve over log sensitivity gives the peak; a change is only suggested if the
   peak beats 1x in at least 90% of 400 resamples and the range where the peak falls (middle 80%) excludes 1x.
-- **Counter-strafe** (sets of 20): strafe A / D between the yellow lines (x ±220; invisible walls stop you there, bullets go through); once you're at full speed a target pops up (1 s to shoot it)
-  2–20° off your crosshair, 14–25 m away (sometimes crouched). Your first shot counts: it must be accurate (stopped)
-  and hit. Shows how long you took to become accurate and to shoot.
-- **Jiggle peek** (sets of 10): a bot (the Difficulty setting) holds the corner you come out of, 15–25 m away. Bait
-  its shot with a shoulder or jiggle peek (a shot that misses you while you aren't shooting counts as baited), then
-  kill it: within 0.6 s of a baited shot counts as a **punish**. Real bullets both ways.
-- **Spray transfer** (sets of 10): three targets 2–4 m apart (in a line, staggered or diagonal), 11–18 m away. ✓ =
-  all three dead in one spray (no letting go of Mouse1). Shows time and bullets.
-- **Headshot the dodger** (12–50 shots a set, Shots per set setting, default 20): a bot 8–15 m away dodges your crosshair: it reads where you aim a moment late (Easy
-  340 ms … Pro 130 ms), breaks away when you're on its head (or jukes toward you), mixes in forward / back, crouches
-  and short stops. Easy moves at 55% speed and stops often; Pro runs and almost never stops. One bullet: headshot
-  = ✓; a miss or a body hit = ✗; and you have 3, 4 or 6 s (Time to kill setting).
-  It makes mistakes now and then (Easy 35% of its dodges … Pro 10%): it freezes for a moment next to your
-  crosshair, or reacts late and runs on through it. The results show how many you caught.
-- **Peek duel** (same set length): two big walls 7.5 m in front of you with an 8 m gap, and two boxes between them that
-  move every round (`duelSpot()`): the bot hides behind either wall or either side of a box, near or far (10–19 m), and
-  peeks after a random wait. It comes out with a quick ADAD (about 0.75 s, no shots), then dodges and shoots back: when
-  it's accurate (it stops to shoot or crouches), bursts of 2–4 at your neck, so the recoil climbs into your head (real
-  damage). Unlimited bullets, but one shot a second (a headshot wins; misses and body hits just cost you that second).
-  A short tick plays the moment you become perfectly accurate: slow enough on the ground, and your spread and recoil
-  recovered from your last tap.
-- **Briefing window** (`src/brief.js`): before every exercise, and between the steps of the Full drill, a window says what to do and
+- **Briefing window** (`src/brief.js`): before the Sensitivity finder and between the steps of the Full drill, a window says what to do and
   what counts (texts in `BRIEFS`), with the result of the step you just finished and your best. Nothing runs until you press
   `Space`; then a 3-2-1 countdown. The Full drill ends on a screen with every result.
 - **Rooms** (`src/rooms.js`): each step has its own place: A Orbit, B Cherry garden, C Neon city, D Snow outpost,
-  E Blue lagoon. Each single exercise and duel map uses one too (`MODE_ROOM`, `MAP_ROOM`). Looks only: sky, light, textures and
+  E Blue lagoon. The Sensitivity finder and each duel map use one too (`MODE_ROOM`, `MAP_ROOM`). Looks only: sky, light, textures and
   scenery outside the walls; nothing collides or changes what bots see. Walls stay lighter than the bots so heads stand out.
 - **Full drill** (src/fulldrill.js; Length: Short 6 min, Normal about 12 min, Long 14 min; Start at A–E): five
   steps in a row, each ramping up.
@@ -106,7 +77,11 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   narrows from 24 to 10 units wide over the step (about a head's width). Each gap is one strafe, one stop, one bullet: shooting while
   moving, moving again after the stop (holding the opposite key up to 0.15 s too long is fine), walking there, or missing is a fault: red screen, and you're put back
   where that move started after 0.8 s. A counter shows how many you've done clean in a row. No time limit per gap.
-  **B** Headshot the dodger (you can't move, only aim; the bot is called Connard), from below Easy (slow, long legs, many stops and mistakes, no fakes) to Hard.
+  **B** Headshot the dodger (`src/drills.js`; you can't move, only aim; the bot is called Connard). It stands 8–15 m away and dodges
+  your crosshair: it reads where you aim a moment late, breaks away when you're on its head (or jukes toward you), mixes in
+  forward / back, crouches and short stops. Now and then it makes a mistake: it freezes next to your crosshair, or reacts
+  late and runs on through it. One bullet, 4 s: only a headshot counts. It goes from below Easy (slow, long legs, many stops and
+  mistakes, no fakes) to Hard.
   **C** Headshots on the beat: a ring closes on your crosshair and meets the inner circle on each beat (35 → 70 BPM, green during
   the ±250 ms window): strafe, stop and tap on it, while an easy dodging bot dodges in front of you; your taps can
   headshot it. Only taps on tempo and accurate count: a headshot is a kill (chime), a body or arm hit half a
@@ -114,7 +89,12 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   bot for the hit; a perfect headshot on a good combo is the jackpot. The beat never stops and you're never moved: when a bot dies the next one appears in
   front of you at once. A small tune follows the tempo (`src/music.js`: the big hit is the moment to shoot, two rising notes lead into it, a streak adds
   layers). A beat with no tap halves your combo.
-  **D** Peek duel (above, one shot every 0.6 s, accurate tick, 4 s per bot), adaptive: it starts between Medium and Hard
+  **D** Peek duel (`src/drills.js`): two big walls 7.5 m in front of you with an 8 m gap, and two boxes between them that move every
+  round (`duelSpot()`). The bot hides behind either wall or either side of a box, near or far (10–19 m), and peeks after a random
+  wait. It comes out with a quick ADAD (about 0.75 s, no shots), then dodges and shoots back: when it's accurate, bursts of
+  2–4 at your neck, so the recoil climbs into your head (real damage). You have 4 s and unlimited bullets, one every 0.6 s.
+  A short tick plays the moment you become perfectly accurate (slow enough, and recovered from your last tap).
+  Adaptive: it starts between Medium and Hard
   and goes up 7% each time you win, down 5% each time you lose (0% Medium, 50% Hard, 100% Pro; bot aim included).
   A shot fired before you've stopped (or in the air) is a bad strafe: it hits nothing, even on the head, and the duel goes on.
   **E** Burst control (below), always 2 minutes.
@@ -126,24 +106,13 @@ score, your streak, the best streak and best set (saved in the browser) and the 
   date, with the change since your previous and first run, and a table of all runs. Each run (also one you quit
   midway: the steps you finished) is kept in the browser (last 100) and on disk in `research/demos/full/rNNN.json`
   (never overwritten); the page reads both (`GET /fullruns`, from this PC only), so clearing the browser loses nothing.
-- **Burst control** (`src/sprayladder.js`, also step E of the Full drill): sprays in the proportion you use them, each
+- **Burst control** (`src/sprayladder.js`, step E of the Full drill): sprays in the proportion you use them, each
   extra bullet half as likely, from 2 bullets: 2 3 2 4 2 3 2 5… (`lengthAt()`: a new longest spray each time you've done twice as many,
   so about 8 bullets in a good run; 10 at most). Every bullet must land inside the lit ring (`RINGS`: 2–3 bullets 2.5 u,
   4–6 4 u, 7–10 6 u, 10 m away: too small to pass from 3 bullets on without following the recoil), then the target moves (at least 6°); a fail or letting go early retries on the
   same target, with no limit on tries. 2 minutes, score = sprays passed. The gun has no random spread here (`WeaponState.noSpread`), only recoil. The number to fire is written above the target. Bullets are marked
   green / red on the target and, numbered, in a zoomed view beside it; the sign says which way the misses went, and
   the Spray guide setting shows the path your crosshair must follow.
-- **Dodge bullets** (5–20 rounds a set): the reverse of Headshot the dodger. A bot stands 11–19 m away and tracks your head with
-  the difficulty's aim, shooting whenever it's on you (real damage; a headshot kills). You can't shoot: dodge (strafe,
-  change direction, crouch, jump) for 4, 6 or 10 s. Every shot it fires is logged with what you were doing; the
-  results show its hit rate for each (strafing at speed, just changed direction, slow, crouching, in the air), how you
-  spent your time, and your recent sets. Saved to `research/demos/evade/rNNN.json`.
-- **Dodge results**: after a set the game returns to the menu with your results: headshots, time to headshot,
-  typical miss (head-widths), a shot map (where your crosshair was around its head, turned so it moves right: misses
-  on the left were behind it, on the right ahead of it), findings (behind / ahead / above / below, timeouts while you
-  were on its head, moving shots, weak bot states), headshots by what the bot was doing (stopped, just turned,
-  strafing, crouching), your recent sets, and a comparison by sensitivity. Each set is saved to
-  `research/demos/dodge/rNNN.json`.
 
 ### Bomb site (you vs bots)
 
@@ -225,7 +194,7 @@ How it works: `serve.py` only relays messages between the players of a room (`/w
 | `src/mirage.js` | **Mirage (greybox)**: built from the real de_mirage map data in your CS2 install (`maps/de_mirage.vpk`: `world_physics.vmdl_c` collision mesh + convex hulls and `de_mirage.nav` navmesh) by `tools/extract_mirage.py`, which writes the boxes to `src/mirage_data.js`: original boxes only (no Valve map assets) on a 64-unit grid, with the actual walkable floors and heights (stacked floors, stairs/ramps smoothed into 16u steps), walls/buildings and low cover props from the map. Same orientation as Mirage's radar: T Spawn right-middle, CT Spawn bottom-left, A Site bottom-centre (Palace to its right, A Ramp / T Roof above-right, Connector / Jungle to its left), B Site top-left (B Apartments / Market / B Short-Arches around it), Mid in the centre (Top Mid right, Catwalk / Window / Underpass left), T Apartments / B Apartments along the top. 2 sites, 5+5 site-round spawns, 6 duel setups (A Ramp, Palace, Connector, Mid / Top Mid, B Apartments, Market); valid for duel, online, site rounds and the meta lab |
 | `src/mirage_data.js` | Generated by `tools/extract_mirage.py` from your own CS2 install: the greybox boxes for Mirage (floors, platforms, cover and walls). Re-run the extractor to regenerate it; don't edit by hand |
 | `src/gridmap.js` | Helpers for maps built on a cell height grid (used by Basin) |
-| `src/main.js` | Game loop (64 tick, interpolated rendering), modes (duel, spray lab, counter-strafe, spectate), shooting, cameras, HUD, stats |
+| `src/main.js` | Game loop (64 tick, interpolated rendering), modes (duel, bomb site, online, spectate, exercises), shooting, cameras, HUD, stats |
 | `src/agents.js` | CS2 agent skins: loads `src/assets/agents/` (models, skeleton, textures, rifle animation clips) and skins the bot bodies on the same clips that pose the hitbox capsules (third-person bots: SAS for blue/CT, Phoenix for orange/T; capsule bodies remain as a fallback if the assets are missing) |
 | `src/assets/agents/` | Extracted agent skins (`ctm_sas`, `tm_phoenix`) and shared clip data, generated by `tools/extract_agents.py` from your own CS2 install (~6.9 MB: third-person + first-person arm meshes, 1024 px color/normal and 512 px ORM textures, 29 clips) |
 | `src/weapons.js` | CS2 weapon skins: loads `src/assets/weapons/` (default AK-47, M4A4, Desert Eagle and knife world models + textures, rigid skin bone per vertex) and makes mesh instances for the first-person viewmodels and for the weapons agents hold on their `wpn` bone |
@@ -233,7 +202,6 @@ How it works: `serve.py` only relays messages between the players of a room (`/w
 | `src/viewmodel.js` | CS2 first-person viewmodels: re-skins the agent's first-person arms on CS2's viewmodel skeleton (inverse binds from the agent bind pose, twist helper bones folded into their arm bone), hangs each weapon on the viewmodel `wpn` bone (skinned onto its own weapon skeleton for the guns), and plays the extracted viewmodel clips (knife idle/draw/slash/stab; guns idle/draw/reload) |
 | `src/audio.js` | WebAudio sound kit: plays the extracted CS2 samples (positional gunshots, hit feedback, footsteps, dry fire, knife swings/hits/wall/deploy, named draw/reload SoundEvents) with panners, plus the menu/UI beeps; falls back to synthesized sounds if the samples are missing |
 | `src/assets/sounds/` | Extracted CS2 sounds (`index.json` + 58 files: mono WAVs + MP3s such as the knife wall hits and M4 clip sounds, ~3.4 MB), generated by `tools/extract_sounds.py` from your own CS2 install |
-| `src/aimtest/` | Aim test: `drills.js` (the drills you play, recording), `fit.js` (fits bot aim settings to the recording), `profile.js` (the saved "You" bot level), `selftest.js` (debug check) |
 | `src/net/` | Online play: `online.js` (room, rounds, hits), `remote.js` (another player, interpolated) |
 | `serve.py` | Static server, online rooms (WebSocket relay), optional public link |
 | `src/ui.js` | Menu and settings binding |
@@ -300,18 +268,6 @@ Spectate → Watch → **Aim calibration**, on the Aim range map (`src/aimcal.js
 - **Stats:** reaction, first hit, time to kill, accuracy and headshot kills, for still and moving targets. Times count from the moment it sees the target.
 - **Tuning:** B opens 5 plain sliders (reaction time, aim delay, aim speed, aim error, hand shake) while it keeps shooting; "Show all settings" brings back the full list. Aim speed moves the far and close spring speeds together. Stats restart whenever the shooter's settings change; R restarts them by hand.
 
-### Aim test (a bot that aims like you)
-Play → **Aim test** (`src/aimtest/`). About 3 minutes on the Aim range with movement locked; your crosshair is recorded at 64 Hz:
-1. **Flicks:** 30 targets one at a time (21 still, 9 strafing; small, medium and large angles). Each appears once your crosshair rests. One hit anywhere takes it down.
-2. **Tracking:** 20 s keeping your crosshair on a strafing target's head.
-3. **Spray:** 3 full sprays (15+ bullets) at a still target's chest.
-
-`fit.js` then measures the same numbers on you and on a simulated bot facing the exact same drills (its real aim motor, spray memory, recoil, delay and movement prediction): time from starting to move to the first shot, first-shot error, overshoot and error 100 / 200 / 400 ms in, per flick size; tracking error, wobble and lag; spray pull error per bullet range. It starts from the closest preset and searches the 13 aim and spray settings until the bot's numbers match yours. Reaction time, head preference and how long you stay on the head against moving targets are taken directly from your flicks. Everything the test doesn't measure (movement, bursts, crosshair placement, site behaviour) comes from the closest preset.
-
-The result is saved in this browser as the bot level **You (measured)**, in every bot dropdown (duel, spectate, tuning panel, Meta lab). The Aim test panel shows your numbers next to the simulated bot's, and can export, import or delete the profile.
-
-Self-check (`selftest.js`, from the console): a fake player that aims exactly like a preset takes the test; the fitted bot is compared with that preset on the separate aim bench. Results: each preset is recovered as the closest one, reaction within about 25 ms, settle times and tracking lag within about 30 ms, tracking error a little high (by up to 0.2°). With only 21 still flicks, head preference is within about 0.15.
-
 ### Tagging and crouch stamina
 
 - **Tagging** (all players and bots, `MOVE.tag` in `config.js`, `Body.tag`): getting shot slows you. A hit multiplies your speed at once and caps your top speed the same way: × 0.75 for head, neck, chest or stomach, × 0.85 for arms, × 0.6 for legs. Running at 250, a chest hit drops you to 188 and you're back to 95% speed in about 0.3 s; a leg hit drops you to 150, back in about 0.4 s. (Softened from × 0.5 / 0.7 / 0.3.) These are approximations, not values measured from CS2.
@@ -332,7 +288,7 @@ Weapon stats (damage, armor, range, fire rate, speed, spread, inaccuracy, recove
 
 ## Agent skins
 
-Bots (duel opponent, spectate bots, strafe dummies, online players, aim calibration shooter) are drawn with the two default CS2 agent models instead of the hitbox capsules: **SAS** for blue / CT-side bots (`ctm_sas`) and **Phoenix** for orange / T-side bots (`tm_phoenix`); other colours (online players) pick the closer one. Each bot gets its own skinned meshes, skeleton and gun (a box mounted on the animated weapon bone `wpn`), while hit detection still uses the same animation clips to place the 19 hitbox capsules, so what you see and what gets hit stay in sync. The first-person viewmodel is unchanged.
+Bots (duel opponent, spectate bots, exercise bots, online players, aim calibration shooter) are drawn with the two default CS2 agent models instead of the hitbox capsules: **SAS** for blue / CT-side bots (`ctm_sas`) and **Phoenix** for orange / T-side bots (`tm_phoenix`); other colours (online players) pick the closer one. Each bot gets its own skinned meshes, skeleton and gun (a box mounted on the animated weapon bone `wpn`), while hit detection still uses the same animation clips to place the 19 hitbox capsules, so what you see and what gets hit stay in sync. The first-person viewmodel is unchanged.
 
 - **Meshes and textures:** third-person body + default gloves of each agent (mesh groups `thirdperson_default`, the default mesh group mask of the model) and its first-person arms / gloves / sleeves (`firstperson_*` embedded meshes, used by the first-person viewmodel), with materials and textures from the same install: color map, normal map (decoded from CS2's hemi-octahedron RG encoding), and packed ORM (R = AO, G = roughness from the anisotropic-gloss map or the normal map's B channel, B = metalness).
 - **Animation:** the same world-model rifle clips that pose the hitbox capsules (`idle`, `walk_*`, `run_*`, `crouch_*`, `idle_crouch`, `jump_*`, `inair_*`, `inair_crouch_*`; 29 clips, 64 bones shared by both agents) are blended with the exact weights and cycle phase of `Animator` in `src/hitboxes.js`, then applied to the agent skeleton, plus the `AIM_PITCH` torso/head/arms bend from the bot's aim pitch.

@@ -1,4 +1,4 @@
-// Burst control (Exercises, and step F of the Full drill): learn the spray, the bullets you use most the most.
+// Burst control (step F of the Full drill): learn the spray, the bullets you use most the most.
 //
 // In a match each extra bullet of a spray is about half as likely as the one before, so the sprays come in that
 // proportion (lengthAt), from 2 bullets (1 isn't a spray): 2 3 2 4 2 3 2 5… Half are 2, a quarter 3; a new longest
@@ -14,7 +14,6 @@
 import * as THREE from 'three';
 import { WeaponState } from './weapon.js';
 import { moveBox } from './maps.js';
-import { BRIEFS } from './brief.js';
 
 const START = [0, -1000], WALL_Z = -600, TARGET_Y = 64, D2R = Math.PI / 180;
 export const VIEW_RECOIL = 0.45; // share of the recoil that moves the view (main.js uses it for the camera)
@@ -44,7 +43,7 @@ export function sprayOffsets(def) {
 export function parkSprayWall(g, on = false) { moveBox(g.mapGroup, 'sprayWall', 0, on ? WALL_Z + 16 : -4500); }
 
 export class SprayLadder {
-  // opts.inFull: a step of the Full drill (it handles the intro, the results and the end)
+  // the Full drill handles the intro, the results and the end; opts.onBurst(ok, bullets) after each spray
   constructor(game, opts = {}) {
     this.game = game; this.opts = opts; this.marks = [];
     parkSprayWall(game, true);
@@ -54,8 +53,7 @@ export class SprayLadder {
     this.guide = new THREE.Group(); this.group.add(this.guide);
     this.makeNumber();
     this.setRing(0);
-    this.start(opts.inFull ? 0.6 : 0.5);
-    if (!opts.inFull) game.brief({ ...BRIEFS.F, info: '2 min' });
+    this.start(0.6);
   }
 
   start(delay) {
@@ -123,7 +121,7 @@ export class SprayLadder {
 
   tick() {
     const g = this.game, now = g.now, p = g.player;
-    if (this.phase === 'done') { if (!this.opts.inFull && now > this.until) this.start(2); return; } // Play again: a new run
+    if (this.phase === 'done') return;
     if (p.current !== p.primary) { g.switchWeapon(p.primary); return; }
     const firing = this.phase === 'live' && this.shots.length > 0;
     if (this.t0 !== null && this.left() <= 0 && !firing) return this.end(); // a spray already going may finish
@@ -183,14 +181,7 @@ export class SprayLadder {
 
   end() {
     const g = this.game;
-    this.phase = 'done'; this.until = g.now + 0.3; g.frozen = true; this.guide.clear();
-    if (this.opts.inFull) return;
-    const r = this.result(), hist = loadLadder(), before = Math.max(0, ...hist.filter(x => x.weapon === r.weapon && x.passed != null).map(x => x.passed));
-    hist.unshift({ date: new Date().toISOString(), sens: g.settings.sens, ...r }); hist.length = Math.min(hist.length, 50);
-    try { localStorage.setItem('ladderHist', JSON.stringify(hist)); } catch { /* private mode */ }
-    g.setCenter(`${r.passed} bursts passed`, `Longest: ${r.reached} bullets. ${r.passed > before && before ? `New best (was ${before}). ` : ''}Your results are in the menu (Esc). Play to go again.`, '#7dff9a');
-    showLadderReport();
-    if (!g.headless && document.pointerLockElement) document.exitPointerLock();
+    this.phase = 'done'; g.frozen = true; this.guide.clear();
   }
   // ev: every spray as [seconds in, bullets, passed 1/0, hits, needed, let go early 1/0]
   result() {
@@ -299,24 +290,10 @@ export class SprayLadder {
     let next = 1; while (next < 4096 && (next < this.i || lengthAt(next) <= this.best)) next *= 2; // the first spray of a new length
     return `Passed <b>${this.passed}</b> · fails ${this.tries.length - this.passed} · longest <b>${this.best}</b>${lengthAt(next) > this.best ? ` · ${lengthAt(next)} bullets ${next === this.i ? 'now' : `in ${next - this.i}`}` : ''}`;
   }
-  hud() {
-    this.drawSign();
-    const l = Math.ceil(this.left());
-    return { score: 'Burst control', timer: this.phase === 'done' ? '' : `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')} left`, drill: `<h4>Burst control</h4><div>${this.line()}</div><div class="k" style="margin-top:4px">Every bullet inside the lit (yellow) ring: bigger for longer bursts. Hold to the last bullet. Dots: where to move your crosshair (Settings → Spray guide).</div>` };
-  }
 }
 
-function loadLadder() { try { return JSON.parse(localStorage.getItem('ladderHist') || '[]'); } catch { return []; } }
-const NAMES = { rifle: 'AK-47', rifle2: 'M4A4' };
 export function ladderLine(r) {
   if (r.passed == null) return `<b>${r.reached} / ${r.mag}</b> bullets (older version) · ${r.tries} bursts, ${r.fails} failed`;
   const by = Object.entries(r.by).map(([n, [ok, all]]) => `${n}: ${ok}/${all}`).join(' · ');
   return `<b>${r.passed}</b> passed, ${r.fails} failed · longest <b>${r.reached}</b><br><span class="k">by bullets: ${by}</span>`;
-}
-export function showLadderReport() {
-  const el = document.getElementById('ladder-report'); if (!el) return;
-  const h = loadLadder().filter(x => x.passed != null); // older runs: another exercise
-  if (!h.length) { el.innerHTML = '<p class="note">No results yet. Press Play: 2 minutes.</p>'; return; }
-  const best = Object.entries(NAMES).map(([id, name]) => { const q = h.filter(x => x.weapon === id); return q.length ? `${name} <b>${Math.max(...q.map(x => x.passed))}</b>` : ''; }).filter(Boolean).join(' · ');
-  el.innerHTML = `<div class="ac-report"><div>Best: ${best} bursts passed</div><table class="ac-t" style="margin-top:6px">${h.slice(0, 8).map(x => `<tr><td>${new Date(x.date).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${NAMES[x.weapon] || ''}</td><td>${ladderLine(x)}</td></tr>`).join('')}</table></div>`;
 }

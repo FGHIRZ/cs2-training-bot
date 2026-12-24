@@ -1,14 +1,10 @@
 import { ROOMS, roomFor, roomGradient } from './rooms.js';
-import { showReport } from './aimcheck.js';
 import { showSensReport } from './senscal.js';
-import { showDodgeReport, showEvadeReport } from './drills.js';
 import { showFullReport, STEPS } from './fulldrill.js';
-import { showLadderReport } from './sprayladder.js';
 import { BOT_PRESETS } from './config.js';
 import { MAPS, DUEL_MAPS } from './maps.js';
 import { cleanRoom } from './net/online.js';
 import { importFiles } from './cfgimport.js';
-import { loadProfile, saveProfile, clearProfile, profileHtml, onProfileChange } from './aimtest/profile.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,7 +142,6 @@ export function initMenu(game) {
   const s = game.settings;
   initLab(game);
   initOnline(game);
-  initAimProfile(game);
 
   // menu tabs: Play / Settings / Stats / Meta lab / Controls
   const showTab = (t) => {
@@ -160,7 +155,7 @@ export function initMenu(game) {
   for (const el of document.querySelectorAll('input[name=mode]')) {
     el.checked = el.value === s.mode;
     // the strip on each tile: the sky of the room it plays in (Full drill: all of them)
-    const map = { duel: s.map, bomb: s.bombMap, spray: 'range', strafe: 'range', aimtest: 'aimrange', spec: s.specMap, online: 'yard' }[el.value];
+    const map = { duel: s.map, bomb: s.bombMap, spec: s.specMap, online: 'yard' }[el.value];
     el.parentElement.style.setProperty('--sky', el.value === 'd-full'
       ? `linear-gradient(90deg, ${STEPS.map((x, i) => `${ROOMS[x.room].accent} ${(i / STEPS.length * 100).toFixed(1)}% ${((i + 1) / STEPS.length * 100).toFixed(1)}%`).join(', ')})`
       : roomGradient(roomFor(el.value, map)));
@@ -177,16 +172,11 @@ export function initMenu(game) {
       el.classList.toggle('hidden', !el.dataset.when.split(' ').some(t => tags.has(t)));
     const site = s.mode === 'spec' && s.specRounds === 'site';
     const aim = s.mode === 'spec' && s.specRounds === 'aim';
-    if (s.mode === 'd-check') showReport();
     if (s.mode === 'd-sens') showSensReport();
-    if (s.mode === 'd-dodge' || s.mode === 'd-duel') showDodgeReport(s.mode.slice(2));
-    if (s.mode === 'd-evade') showEvadeReport();
     if (s.mode === 'd-full') showFullReport();
-    if (s.mode === 'd-ladder') showLadderReport();
     $('specA-label').textContent = aim ? 'Shooter (AK-47)' : site ? 'CTs (blue, M4A4)' : 'Blue bot (M4A4)';
     $('specB-label').textContent = site ? 'Ts (orange, AK-47)' : 'Orange bot (AK-47)';
-    $('mode-title').textContent = { duel: 'Duel', bomb: 'Bomb site', spray: 'Spray lab', strafe: 'Moving dummies', spec: 'Spectate', online: 'Online', aimtest: 'Aim test',
-      'd-check': 'Aim check', 'd-sens': 'Sensitivity finder', 'd-strafe': 'Counter-strafe', 'd-peek': 'Jiggle peek', 'd-transfer': 'Spray transfer', 'd-ladder': 'Burst control', 'd-dodge': 'Headshot the dodger', 'd-duel': 'Peek duel', 'd-evade': 'Dodge bullets', 'd-full': 'Full drill' }[s.mode] || 'Duel';
+    $('mode-title').textContent = { duel: 'Duel', bomb: 'Bomb site', spec: 'Spectate', online: 'Online', 'd-sens': 'Sensitivity finder', 'd-full': 'Full drill' }[s.mode];
   };
 
   const mapSel = $('map'), setupSel = $('setup');
@@ -214,10 +204,6 @@ export function initMenu(game) {
   bind('bombMap', 'bombMap');
   bind('bombSide', 'bombSide');
   bind('bombEnemies', 'bombEnemies', s, v => +v);
-  bind('drillTime', 'drillTime', s, v => +v);
-  bind('drillReps', 'drillReps', s, v => +v);
-  bind('surviveTime', 'surviveTime', s, v => +v);
-  bind('evadeReps', 'evadeReps', s, v => +v);
   bind('fullLen', 'fullLen');
   bind('fullStart', 'fullStart');
   bind('specA', 'specA');
@@ -393,29 +379,4 @@ function labReport(game) {
       </table></div>`;
   }
   return html;
-}
-
-// ---------------------------------------------------------------- Aim test: your measured profile
-function initAimProfile(game) {
-  const show = () => { $('aim-profile').innerHTML = profileHtml(loadProfile()); };
-  onProfileChange(() => { show(); game.specTuners?.forEach(t => t.refresh()); });
-  show();
-  $('ap-export').addEventListener('click', () => {
-    const p = loadProfile(); if (!p) return;
-    const blob = new Blob([JSON.stringify(p)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'my-aim-profile.json'; a.click();
-  });
-  $('ap-import').addEventListener('click', () => $('ap-file').click());
-  $('ap-file').addEventListener('change', async (e) => {
-    const f = e.target.files[0]; e.target.value = '';
-    if (!f) return;
-    try { const p = JSON.parse(await f.text()); if (!p?.params) throw 0; saveProfile(p); }
-    catch { $('aim-profile').insertAdjacentHTML('afterbegin', '<p class="note" style="color:#ff8b8b">Not an aim profile file.</p>'); }
-  });
-  $('ap-delete').addEventListener('click', () => {
-    if (!loadProfile() || !confirm('Delete your measured aim profile? The "You" bot level goes away.')) return;
-    const s = game.settings;
-    for (const k of ['botPreset', 'specA', 'specB']) if (s[k] === 'you') { s[k] = 'medium'; const el = $(k); if (el) el.value = 'medium'; }
-    game.saveSettings(); clearProfile(); game.applySettings();
-  });
 }

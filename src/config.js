@@ -235,12 +235,8 @@ export const DEFAULT_SETTINGS = {
   bombMap: 'depot', // Bomb site mode (you vs bots): a map with a site
   bombSide: 'switch', // 'T' | 'CT' | 'switch' (every round)
   bombEnemies: 1, // 1-3 bots
-  drillTime: 4, // Exercises, dodge drills: seconds to land the headshot
-  drillReps: 20, // Exercises, dodge drills: shots in a set (then the results)
-  surviveTime: 6, // Exercises, Dodge bullets: seconds to stay alive
-  evadeReps: 10, // Exercises, Dodge bullets: rounds in a set (then the results)
-  fullLen: 'normal', // Exercises, Full drill: short (1 min a step) / normal (about 12 min) / long (3 min a step)
-  fullStart: 'A', // Exercises, Full drill: the id of the step to start at (A, C, D, E, F: see fulldrill.js)
+  fullLen: 'normal', // Full drill: short (1 min a step) / normal (about 12 min) / long (3 min a step)
+  fullStart: 'A', // Full drill: the id of the step to start at (A, C, D, E, F: see fulldrill.js)
   recordDemos: true, // duel: save every round as a demo (demo.js, research/demos/)
   specRounds: 'site', // spectate: 'duel' (duel setups), 'site' (site rounds), 'lane' (corridor duel), 'aim' (aim calibration)
   specRange: 'random', // corridor duel: 'close' | 'mid' | 'long' | 'random' (FIRE_RANGE bands)

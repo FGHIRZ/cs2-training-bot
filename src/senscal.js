@@ -1,6 +1,7 @@
 // Sensitivity finder (Exercises): finds the sensitivity at which you track a moving head best. About 6 minutes.
 //
-// Same task as the Aim check (keep your crosshair on the bot's head, no shooting, movement locked), but every trial
+// Keep your crosshair on the bot's head, no shooting, movement locked. The bot moves with the real movement physics
+// (acceleration, friction, crouch / walk speeds, jumps), up to 25 degrees either side of where you started. Every trial
 // secretly uses a different sensitivity: your current one times a multiplier. You aren't told which, so you can't
 // favour one.
 //   Warm-up  1 trial at your own sensitivity, not scored.
@@ -24,7 +25,17 @@
 // check (the segments redrawn at random 400 times, the curve redone each time): a change is only suggested if the
 // peak beats your own sensitivity in at least 90% of them and the range where the peak falls doesn't include yours. The report gives the range where the peak falls (the
 // middle 80% of the resamples). One "Use it" click applies the suggestion.
-import { AimCheck, PATTERNS } from './aimcheck.js';
+import { Bot } from './bot/index.js';
+import { BOT_PRESETS } from './config.js';
+import { anglesTo, angleDiff, dirFromAngles } from './physics.js';
+import { counterStrafe } from './bot/movement.js';
+import { BRIEFS } from './brief.js';
+
+const PATTERNS = { run: 'Runs across', adadL: 'Long ADAD', walk: 'Walk strafes', crouch: 'Crouch spam', jump: 'Jump strafes', stopgo: 'Run, stop, run' };
+const RANGES = { close: 236, mid: 590 }; // units (6 / 15 m)
+const SECS = 4, HEAD = 4.3; // seconds a segment, head radius (units)
+const rnd = (a, b) => a + Math.random() * (b - a);
+const r2 = (v) => Math.round(v * 100) / 100;
 
 const DT = 1 / 64;
 const R1 = [0.6, 0.77, 1, 1.3, 1.6];
@@ -41,23 +52,104 @@ function trials(mults) {
   return t.flatMap(({ m, k }) => PAIRS[k].map((s, j) => ({ ...s, m, k, first: j === 0 })));
 }
 
-export class SensCal extends AimCheck {
+export class SensCal {
   constructor(game) {
-    super(game);
-    this.secs = 4;
+    this.game = game;
+    const p = game.player;
+    p.spawn(0, -1000, 180);
+    this.yaw0 = 180; this.pitch0 = 0;
+    p.yaw = this.yaw0; p.pitch = this.pitch0;
+    game.lockMove = true;
+    const b = this.bot = new Bot(game, { ...BOT_PRESETS.easy }, 0xd9822b, 'rifle');
+    b.passive = true; b.alive = false; b.mesh.visible = false;
+    b.drillMove = (bot, now) => this.move(bot, now);
+    game.bots.push(b);
     this.round = 1;
     const wk = Math.floor(Math.random() * PAIRS.length);
     this.plan = PAIRS[wk].map((s, j) => ({ ...s, m: 1, k: wk, first: j === 0, warm: true })).concat(trials(R1));
     this.base = game.settings.sens;
+    this.segs = []; this.seg = null;
+    this.phase = 'intro'; this.until = game.now + (game.headless ? 3 : 0);
+    game.brief(BRIEFS.sens);
   }
 
-  get briefId() { return 'sens'; }
-  beforeSeg(step) { this.game.sensMul = step.m; this.lead = step.first ? 2 : 1; }
-  gapAfter() {
-    const b = this.plan[this.segs.length];
-    return b && !b.first ? 0.6 : 1.4; // a little longer when the sensitivity changes
+  dispose() { this.done = true; this.game.lockMove = false; this.game.sensMul = 1; }
+  onKill() {}
+  onBotShot() {}
+  onShot() { return true; } // no bullets: only your crosshair is read
+
+  // ---------------------------------------------------------------- per tick
+  tick() {
+    const g = this.game, now = g.now, p = g.player, b = this.bot;
+    if (this.phase === 'intro' || this.phase === 'gap') { if (now >= this.until) this.startSeg(now); return; }
+    if (this.phase !== 'track') return;
+    b.preaimPoint.copy(p.eyePos()); b.preaimOff = { y: 0, p: 0 };
+    const s = this.seg;
+    if (now >= s.moveAt) {
+      const a = anglesTo(p.eyePos(), b.headPos());
+      s.s.push([r2(-angleDiff(a.yaw, this.yaw0)), r2(a.pitch - this.pitch0), r2(-angleDiff(p.yaw, this.yaw0)), r2(p.pitch - this.pitch0),
+        Math.round(b.body.speed2d), r2(b.body.duck), b.body.onGround ? 0 : 1]);
+    }
+    if (now >= s.moveAt + SECS) this.endSeg(now);
   }
-  dispose() { super.dispose(); this.game.sensMul = 1; }
+
+  startSeg(now) {
+    const g = this.game, p = g.player, b = this.bot, step = this.plan[this.segs.length], { pat, rg } = step;
+    g.setCenter('', '');
+    g.sensMul = step.m; // the trial's secret sensitivity
+    const range = RANGES[rg] * rnd(0.9, 1.1), yawC = this.yaw0 + rnd(-25, 25), d = dirFromAngles(yawC, 0), eye = p.eyePos();
+    const x = eye.x + d.x * range, z = eye.z + d.z * range;
+    b.spawn(x, z, 'hold', { lookAt: eye }); b.preaimOff = { y: 0, p: 0 };
+    const y = yawC * Math.PI / 180;
+    this.seg = {
+      pat, rg, range: Math.round(range), headR: Math.round(Math.atan(HEAD / range) * 180 / Math.PI * 1000) / 1000, moveAt: now + (step.first ? 2 : 1), s: [],
+      // screen-right of the line to the bot (lateral axis) and the bot's sideways range
+      c: [x, z], R: [Math.cos(y), -Math.sin(y)], B: Math.max(90, Math.min(260, range * Math.tan(12 * Math.PI / 180))),
+      dir: Math.random() < 0.5 ? -1 : 1, until: 0, crouchUntil: 0, crouchAt: 0, nextJump: 0, stopped: false,
+    };
+    this.phase = 'track';
+  }
+
+  // a little longer before the next one when the sensitivity changes
+  endSeg(now) {
+    const s = this.seg;
+    this.segs.push({ pat: s.pat, rg: s.rg, range: s.range, headR: s.headR, s: s.s });
+    this.bot.alive = false; this.bot.mesh.visible = false; this.seg = null;
+    if (this.segs.length < this.plan.length) { this.phase = 'gap'; this.until = now + (this.plan[this.segs.length].first ? 1.4 : 0.6); }
+    else this.finish();
+  }
+
+  // the bot's movement for the segment's pattern (Bot.drillMove)
+  move(bot, now) {
+    const s = this.seg, b = bot.body, max = bot.weapon.def.maxSpeed;
+    if (!s || this.phase !== 'track' || now < s.moveAt) return { wx: 0, wz: 0, speed: 0 };
+    const lat = (b.pos.x - s.c[0]) * s.R[0] + (b.pos.z - s.c[1]) * s.R[1];
+    const legs = { adadL: [0.5, 0.9], walk: [0.6, 1.2], crouch: [0.4, 0.8], jump: [0.5, 0.9] }[s.pat];
+    let wish = s.dir, walk = false, crouch = false, jump = false;
+    if (s.pat === 'run') {
+      if (lat > s.B) s.dir = -1; else if (lat < -s.B) s.dir = 1;
+      wish = s.dir;
+    } else if (s.pat === 'stopgo') {
+      if (now >= s.until) {
+        s.stopped = !s.stopped;
+        s.until = now + (s.stopped ? rnd(0.3, 0.6) : rnd(0.35, 0.7));
+        if (!s.stopped) s.dir = lat > s.B * 0.4 ? -1 : lat < -s.B * 0.4 ? 1 : (Math.random() < 0.5 ? -1 : 1);
+      }
+      if (s.stopped) return counterStrafe(bot);
+      wish = s.dir;
+    } else {
+      if (now >= s.until) {
+        s.dir = -s.dir;
+        s.until = now + rnd(...legs);
+      }
+      if (lat > s.B) s.dir = -1; else if (lat < -s.B) s.dir = 1;
+      wish = s.dir;
+      walk = s.pat === 'walk';
+      if (s.pat === 'crouch') { if (now >= s.crouchAt) { s.crouchUntil = now + rnd(0.2, 0.45); s.crouchAt = s.crouchUntil + rnd(0.15, 0.4); } crouch = now < s.crouchUntil; }
+      if (s.pat === 'jump' && b.onGround && now >= s.nextJump) { jump = true; s.nextJump = now + rnd(0.55, 0.95); }
+    }
+    return { wx: wish * s.R[0], wz: wish * s.R[1], speed: walk ? max * 0.52 : max, walk, crouch, jump };
+  }
 
   finish() {
     if (this.round === 1) {

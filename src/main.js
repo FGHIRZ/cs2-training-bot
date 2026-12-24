@@ -7,13 +7,9 @@ import { Briefing } from './brief.js';
 const LANE_APPROACHES = { hold: 'holds deep', offAngle: 'holds an off-angle', tight: 'tight-peeks', wide: 'wide-peeks', bait: 'baits, then peeks the other side', slow: 'clears slowly', fast: 'clears fast' };
 import { AimCalibration } from './aimcal.js';
 import { DemoRecorder } from './demo.js';
-import { AimTest } from './aimtest/drills.js';
-import { Drill } from './drills.js';
-import { AimCheck } from './aimcheck.js';
 import { SensCal } from './senscal.js';
 import { FullDrill } from './fulldrill.js';
-import { SprayLadder, VIEW_RECOIL } from './sprayladder.js';
-import { loadProfile, installProfile } from './aimtest/profile.js';
+import { VIEW_RECOIL } from './sprayladder.js';
 import { WeaponState, evaluateDamage, addFlinch } from './weapon.js';
 import { penetrateSurface } from './ballistics.js';
 import { HitboxRig } from './hitboxes.js';
@@ -47,6 +43,7 @@ const _vmMuzzle = new THREE.Vector3(); // scratch: CS2 viewmodel gun muzzle posi
 const FOV_V = 2 * Math.atan(Math.tan(45 * D2R) * 0.75) / D2R;
 const VM_FOV_V = 2 * Math.atan(Math.tan(30 * D2R) * 0.75) / D2R;
 const STORE = 'duelTrainer.settings.v1';
+const MODES = ['duel', 'bomb', 'online', 'spec', 'd-full', 'd-sens'];
 // Side balance in site rounds. The AK-47 kills with one headshot through a helmet (36 x 4 x 0.775 = 111), the
 // M4A4 doesn't (33 x 4 x 0.7 = 92), so with full armour on both sides Ts won ~61% (both sides with AKs: ~52%).
 // Like a T economy that can't always afford it, each T buys a helmet with this chance: at 0.3 Ts won 49.7% over
@@ -76,8 +73,6 @@ function merge(base, over) {
 function newStats() {
   return {
     duel: { rounds: 0, won: 0, lost: 0, draws: 0, kills: 0, deaths: 0, hsKills: 0, reactions: [], firstShots: 0, firstHits: 0, ttks: [], shots: 0, hits: 0, heads: 0 },
-    spray: { groups: [] },
-    strafe: { shots: 0, accurate: 0, hits: 0, heads: 0, kills: 0, speeds: [], stops: [] },
   };
 }
 
@@ -162,8 +157,8 @@ class Game {
     const invited = cleanRoom(new URLSearchParams(location.search).get('room'));
     this.room = invited || newRoom();
     if (invited) this.settings.mode = 'online';
-    installProfile(loadProfile()); // your measured aim: the "You" bot level (before the menu reads the presets)
-    for (const k of ['botPreset', 'specA', 'specB']) if (this.settings[k] === 'you' && !BOT_PRESETS.you) this.settings[k] = 'medium';
+    if (!MODES.includes(this.settings.mode)) this.settings.mode = 'd-full'; // an exercise that was removed
+    for (const k of ['botPreset', 'specA', 'specB']) if (this.settings[k] === 'you') this.settings[k] = 'medium'; // the Aim test's bot level, removed
     if (this.settings.specRounds === 'ai') this.settings.specRounds = 'site'; // the trained-AI duel was removed
     delete this.settings.aiOpp;
     try { localStorage.removeItem('duelTrainer.ai.v2'); } catch { /* private mode */ }
@@ -193,19 +188,17 @@ class Game {
     this.sound.setVolume(this.settings.volume);
     if (this.mode === 'duel') for (const b of this.bots) b.p = this.botParams();
     if (this.mode === 'spec') for (const b of this.bots) { b.p = this.specParams(b.team); b.spray.build(b.weapon.def.pattern, b.p); }
-    this.drawPattern();
   }
   resetStats() { this.stats = newStats(); }
   duelMap() { return MAPS[this.settings.map]?.setups ? this.settings.map : 'yard'; }
   mapFor(mode) {
     if (mode === 'spec' && this.settings.specRounds === 'aim') return 'aimrange';
     if (mode === 'spec' && this.settings.specRounds === 'lane') return 'lane';
-    if (mode === 'aimtest') return 'aimrange';
-    if (mode?.startsWith('d-')) return 'drills'; // Exercises (drills.js)
+    if (mode?.startsWith('d-')) return 'drills'; // Full drill, Sensitivity finder
     if (mode === 'bomb') return MAPS[this.settings.bombMap]?.sites ? this.settings.bombMap : 'depot';
     if (mode === 'spec' && this.settings.specRounds === 'site') return MAPS[this.settings.specMap]?.sites ? this.settings.specMap : 'quarry';
     if (mode === 'online') return this.net?.map || (MAPS[this.settings.onlineMap]?.setups?.length ? this.settings.onlineMap : 'yard');
-    return mode === 'duel' || mode === 'spec' ? this.duelMap() : 'range';
+    return this.duelMap();
   }
   specParams(id) {
     const preset = this.settings['spec' + id];
@@ -492,7 +485,6 @@ class Game {
     this.clearBots(); this.clearDecals();
     this.demo.cur = null; this.removeBombMesh(); this.bombUse = null;
     if (this.aimCal) { this.aimCal.dispose(); this.aimCal = null; }
-    if (this.aimTest) { this.aimTest.dispose(); this.aimTest = null; }
     if (this.drill) { this.drill.dispose(); this.drill = null; }
     this.lockMove = false;
     this.loadMap(this.mapFor(mode)); this.dress(roomFor(mode, this.mapId));
@@ -540,26 +532,10 @@ class Game {
       if (this.specView !== 'free' && !this.specBot(this.specView)) this.specView = 'free';
       if (this.threatOf && !this.specBot(this.threatOf)) this.threatOf = null;
       this.startSpecRound();
-    } else if (mode === 'spray') {
-      p.spawn(0, 606, 180);
-      this.spray = { cur: null, last: null, lastShot: -10 };
-    } else if (mode === 'aimtest') {
-      this.aimTest = new AimTest(this);
-    } else if (mode.startsWith('d-')) {
-      this.drill = mode === 'd-check' ? new AimCheck(this) : mode === 'd-sens' ? new SensCal(this) : mode === 'd-full' ? new FullDrill(this) : mode === 'd-ladder' ? new SprayLadder(this) : new Drill(this, mode.slice(2));
-    } else if (mode === 'strafe') {
-      p.spawn(0, 0, 180);
-      this.strafe = { decelStart: null, prevSpeed: 0, log: [], lastStop: NaN, respawn: [] };
-      const dummy = { ...BOT_PRESETS.easy };
-      for (const z of [620, 780, 940]) {
-        const b = new Bot(this, dummy, 0x7a8cff);
-        b.spawn(-300 + Math.random() * 600, z, 'strafe', { strafeBounds: [-420, 420], lookAt: p.eyePos() });
-        this.bots.push(b);
-      }
+    } else {
+      this.drill = mode === 'd-sens' ? new SensCal(this) : new FullDrill(this);
     }
     if (mode !== 'duel' && mode !== 'bomb') for (const w of Object.values(p.weapons)) w.infinite = true;
-    this.drawPattern();
-    $('pattern').classList.toggle('show', mode === 'spray' && this.settings.showPattern);
   }
 
   // ---------------------------------------------------------------- duel
@@ -900,7 +876,6 @@ class Game {
       this.fc.yaw = a.yaw; this.fc.pitch = a.pitch; this.aimCamSet = true;
     }
     this.threatOf = null;
-    $('pattern').classList.remove('show');
   }
 
   specBot(id) { return this.bots.find(b => b.specId === id); }
@@ -1429,9 +1404,6 @@ class Game {
 
     if (this.mode === 'duel') this.duelTick();
     else if (this.mode === 'bomb') this.bombTick();
-    else if (this.mode === 'spray') this.sprayTick();
-    else if (this.mode === 'strafe') this.strafeTick();
-    else if (this.mode === 'aimtest') this.aimTest?.tick();
     else if (this.briefing) this.briefing.tick();
     else if (this.drill) this.drill.tick();
     else if (this.mode === 'spec') this.specTick();
@@ -1693,12 +1665,8 @@ class Game {
   }
 
   // wall bullet holes for a shot: one hole per wall entry / exit it reached
-  addShotDecals(hit, sprayIndex = -1) {
-    if (!hit || !hit.impacts) return;
-    for (const im of hit.impacts) {
-      const idx = (sprayIndex >= 0 && im.world?.box?.kind === 'spray') ? sprayIndex : -1;
-      this.addDecal(im.point, im.world, idx);
-    }
+  addShotDecals(hit) {
+    for (const im of hit?.impacts || []) this.addDecal(im.point, im.world);
   }
 
   // knife attack (CKnife::SwingOrStab): stab = Mouse2 (32 u reach), otherwise slash (48 u reach); backstab when the
@@ -1815,14 +1783,9 @@ class Game {
     const origin = p.eyePos();
     const dir = dirFromAngles(p.yaw - res.dy, p.pitch + p.aimPunch + res.dp);
     const hit = this.traceShot(origin, dir, { bots: true, def: w.def });
-    if (hit.impacts?.length) this.addShotDecals(hit, this.mode === 'spray' ? res.index : -1);
+    if (hit.impacts?.length) this.addShotDecals(hit);
     if (this.drill?.onShot(now, hit, { accurate, speed })) { // Exercises: the drill decides what this shot did
       if (hit.bot) { this.hitmarker(hit.group === 'head'); this.sound.hit(hit.group === 'head', true, true); }
-      return;
-    }
-    if (this.aimTest) { // aim test: targets don't take damage, the test decides what a hit does
-      if (hit.bot) { this.hitmarker(hit.group === 'head'); this.sound.hit(hit.group === 'head', true, true); }
-      this.aimTest.onShot(now, res.punch, hit); // recoil of this bullet: aim point without spread
       return;
     }
     this.shotNoise(p, origin, dir, hit);
@@ -1855,31 +1818,14 @@ class Game {
         r.firstShotAt = now; r.firstShotHit = !!hit.bot;
         st.firstShots++; if (hit.bot) st.firstHits++;
       }
-    } else if (this.mode === 'spray') {
-      const s = this.spray;
-      if (now - s.lastShot > 0.5 || !s.cur) s.cur = { pts: [], dist: 0 };
-      s.lastShot = now;
-      if (hit.world?.box.kind === 'spray') { s.cur.pts.push([hit.point.x, hit.point.y]); s.cur.dist = hit.t; }
-      s.cur.count = (s.cur.count || 0) + 1;
-    } else if (this.mode === 'strafe') {
-      const st = this.stats.strafe, s = this.strafe;
-      st.shots++; if (accurate) st.accurate++;
-      st.speeds.push(speed);
-      if (hit.bot) { st.hits++; if (hit.group === 'head') st.heads++; }
-      s.log.unshift({ speed, accurate, hit: !!hit.bot, head: hit.group === 'head' });
-      s.log.length = Math.min(s.log.length, 8);
     }
   }
 
   onBotKilled(bot, head) {
     this.sound.kill();
-    this.killfeed(`You ⟶ ${this.mode === 'duel' ? 'Bot' : 'Dummy'}${head ? ' ⊕' : ''}`, true);
+    this.killfeed(`You ⟶ Bot${head ? ' ⊕' : ''}`, true);
     if (this.mode === 'duel') this.round.killHead = head;
     this.drill?.onKill(bot, head);
-    if (this.mode === 'strafe') {
-      this.stats.strafe.kills++;
-      this.strafe.respawn.push({ bot, at: this.now + 0.7 });
-    }
   }
 
   botFire(bot, now) {
@@ -1890,7 +1836,7 @@ class Game {
     const dir = dirFromAngles(bot.yaw - res.dy, bot.pitch + bot.aimPunch + res.dp);
     const spec = this.mode === 'spec';
     const hit = this.traceShot(origin, dir, { player: !spec, bots: spec, skip: bot, team: spec ? bot.team : null, def });
-    if (hit.impacts?.length) this.addShotDecals(hit, -1);
+    if (hit.impacts?.length) this.addShotDecals(hit);
     this.shotNoise(bot, origin, dir, hit);
     this.drill?.onBotShot(bot, hit);
     const pov = spec && this.specView === bot.specId;
@@ -1939,51 +1885,11 @@ class Game {
     if (p.health <= 0) { p.health = 0; p.alive = false; }
   }
 
-  // ---------------------------------------------------------------- drills
-  sprayTick() {
-    const s = this.spray;
-    if (s.cur && this.now - s.lastShot > 0.5) {
-      const pts = s.cur.pts;
-      if (pts.length >= 3) {
-        const cx = avg(pts.map(q => q[0])), cy = avg(pts.map(q => q[1]));
-        const rms = Math.sqrt(avg(pts.map(q => (q[0] - cx) ** 2 + (q[1] - cy) ** 2)));
-        s.last = { n: s.cur.count, onWall: pts.length, rmsCm: rms * 2.54, distM: s.cur.dist / UNITS_PER_M };
-        this.stats.spray.groups.push(s.last);
-      }
-      s.cur = null;
-    }
-  }
-
-  strafeTick() {
-    const s = this.strafe, b = this.player.body;
-    const thr = this.player.weapon.def.maxSpeed * MOVE.accurateFraction;
-    const sp = b.onGround ? b.speed2d : 999;
-    if (sp > thr) {
-      if (sp < s.prevSpeed - 0.5) { if (s.decelStart === null) s.decelStart = this.now - DT; }
-      else s.decelStart = null;
-    } else if (s.prevSpeed > thr && s.decelStart !== null) {
-      s.lastStop = this.now - s.decelStart;
-      if (s.lastStop < 0.6) this.stats.strafe.stops.push(s.lastStop);
-      s.decelStart = null;
-    }
-    s.prevSpeed = sp;
-    for (const r of s.respawn) {
-      if (this.now >= r.at) {
-        r.bot.spawn(-350 + Math.random() * 700, r.bot.body.pos.z, 'strafe', { strafeBounds: [-420, 420], lookAt: this.player.eyePos() });
-        r.done = true;
-      }
-    }
-    s.respawn = s.respawn.filter(r => !r.done);
-  }
-
   // ---------------------------------------------------------------- effects
-  addDecal(point, hit, index) {
+  addDecal(point, hit) {
     const n = new THREE.Vector3(); n.setComponent(hit.axis, hit.sign);
-    const spray = index >= 0;
-    const color = spray ? new THREE.Color().setHSL(0.15 - Math.min(index, 29) / 29 * 0.15, 1, index === 0 ? 0.95 : 0.5) : new THREE.Color(0x15171a);
-    const m = new THREE.Mesh(this.decalGeo ||= new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-    const size = spray ? 4 : 2.5;
-    m.scale.set(size, size, 1);
+    const m = new THREE.Mesh(this.decalGeo ||= new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x15171a, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+    m.scale.set(2.5, 2.5, 1);
     m.position.copy(point).addScaledVector(n, 0.2);
     m.lookAt(point.clone().addScaledVector(n, 10));
     this.scene.add(m);
@@ -2181,15 +2087,6 @@ class Game {
     } else if (this.mode === 'online') {
       score = this.net ? this.net.scoreHtml() : 'Online';
       timer = this.net ? this.net.timerText() : this.netError || 'Press Play to join the room';
-    } else if (this.mode === 'spray') {
-      score = 'Spray lab';
-      const s = this.spray, last = s.last;
-      drill = `<h4>Spray</h4>
-        <div><span class="k">This spray:</span> ${s.cur ? s.cur.count : 0} bullets</div>
-        ${last ? `<div><span class="k">Last spray:</span> ${last.n} bullets at ${last.distM.toFixed(1)} m</div>
-        <div><span class="k">Group radius:</span> <b>${last.rmsCm.toFixed(0)} cm</b></div>` : ''}
-        <div><span class="k">Best (10+ bullets):</span> ${this.bestGroup()}</div>
-        <div class="k" style="margin-top:6px">R clears the wall. Yellow lines on the floor = 5/10/15/20 m.</div>`;
     } else if (this.mode === 'spec' && this.aimCal) {
       score = 'Aim calibration';
       timer = `${this.settings.specA[0].toUpperCase() + this.settings.specA.slice(1)} shooter (AK-47)${this.slow ? ' · slow motion 0.25×' : ''}`;
@@ -2244,53 +2141,14 @@ class Game {
         <div class="k">H heat map: <b>${!this.meta ? `computing sight lines ${Math.round(this.metaProgress * 100)}%` : this.heatLayer < 0 ? 'off' : LAYERS[this.heatLayer].name}</b>${this.meta && this.heatLayer >= 0 ? ` <span class="k">(${LAYERS[this.heatLayer].help})</span>` : ''}</div>` : ''}`;
     } else if (this.drill) {
       ({ score, timer, drill } = this.drill.hud());
-    } else if (this.mode === 'aimtest' && this.aimTest) {
-      score = 'Aim test';
-      timer = 'Measuring your aim';
-      drill = this.aimTest.hud();
-    } else if (this.mode === 'strafe') {
-      score = 'Counter-strafe';
-      const st = this.stats.strafe, s = this.strafe;
-      drill = `<h4>Counter-strafe</h4>
-        <div><span class="k">Accurate shots:</span> <b>${pct(st.accurate, st.shots)}</b> (${st.accurate}/${st.shots})</div>
-        <div><span class="k">Avg speed at shot:</span> ${st.speeds.length ? Math.round(avg(st.speeds)) : '—'} u/s</div>
-        <div><span class="k">Last stop:</span> ${fmtMs(s.lastStop)} · <span class="k">avg</span> ${fmtMs(avg(st.stops.slice(-20)))}</div>
-        <div><span class="k">Kills:</span> ${st.kills} · <span class="k">HS:</span> ${pct(st.heads, st.hits)}</div>
-        <div style="margin-top:6px">${s.log.map(l => `<div class="${l.accurate ? 'ok' : 'no'}">${l.accurate ? '✓' : '✗'} ${Math.round(l.speed)} u/s${l.hit ? (l.head ? ' · head' : ' · hit') : ''}</div>`).join('')}</div>`;
     }
     if (score !== this._score) { $('score').innerHTML = score; this._score = score; }
     if (timer !== this._timer) { $('timer').textContent = timer; this._timer = timer; }
     if (drill !== this._drill) { $('drill').innerHTML = drill; this._drill = drill; }
   }
 
-  bestGroup() {
-    const g = this.stats.spray.groups.filter(x => x.onWall >= 10);
-    if (!g.length) return '—';
-    const best = g.reduce((a, b) => (b.rmsCm < a.rmsCm ? b : a));
-    return `${best.rmsCm.toFixed(0)} cm @ ${best.distM.toFixed(0)} m`;
-  }
-
-  drawPattern() {
-    const c = $('pattern'), g = c.getContext('2d');
-    const pat = WEAPONS[this.settings.weapon].pattern;
-    g.clearRect(0, 0, c.width, c.height);
-    g.fillStyle = '#f0a63a'; g.font = '600 11px Segoe UI, sans-serif';
-    g.fillText('SPRAY PATTERN (no compensation)', 8, 16);
-    g.fillStyle = '#8b94a3';
-    g.fillText('pull the mouse the opposite way', 8, 30);
-    // fit the pattern to the canvas (leaving room for the header), same scale on both axes
-    const top = Math.max(...pat.map(([pp]) => pp)), side = Math.max(...pat.map(([, yy]) => Math.abs(yy)));
-    const sc = Math.min(22, (c.height - 62) / (top || 1), (c.width / 2 - 20) / (side || 1));
-    const cx = c.width / 2, by = c.height - 14;
-    pat.forEach(([pp, yy], i) => {
-      g.fillStyle = `hsl(${54 - (i / 29) * 54}, 100%, ${i === 0 ? 95 : 55}%)`;
-      g.beginPath(); g.arc(cx + yy * sc, by - pp * sc, 3, 0, Math.PI * 2); g.fill();
-      if (i % 5 === 4) { g.fillStyle = '#ccc'; g.fillText(i + 1, cx + yy * sc + 6, by - pp * sc + 4); }
-    });
-  }
-
   statsHtml() {
-    const d = this.stats.duel, s = this.stats.strafe;
+    const d = this.stats.duel;
     const rows = (pairs) => pairs.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     return `<div class="stats"><h3>Duel session</h3><table>${rows([
       ['Rounds (W / L / D)', `${d.won} / ${d.lost} / ${d.draws}`],
@@ -2302,14 +2160,6 @@ class Game {
       ['Accuracy', pct(d.hits, d.shots)],
       ['Hits on head', pct(d.heads, d.hits)],
       ...(this.demo.saved || this.demo.kept.length ? [['Demos', `${this.demo.saved} saved to research/demos/${this.demo.session}${this.demo.kept.length ? ` · ${this.demo.kept.length} not saved <a href="#" id="demo-dl">download</a>` : ''}`]] : []),
-    ])}</table>
-    <h3 style="margin-top:14px">Counter-strafe</h3><table>${rows([
-      ['Accurate shots', `${pct(s.accurate, s.shots)} of ${s.shots}`],
-      ['Avg stop time', fmtMs(avg(s.stops))],
-    ])}</table>
-    <h3 style="margin-top:14px">Spray lab</h3><table>${rows([
-      ['Sprays recorded', this.stats.spray.groups.length],
-      ['Best group (10+ bullets)', this.bestGroup()],
     ])}</table></div>`;
   }
   renderMenuStats() {
@@ -2423,8 +2273,6 @@ class Game {
       switch (e.code) {
         case 'Space': this.jumpQueuedAt = this.now; break;
         case 'KeyR':
-          if (this.mode === 'aimtest') break; // the aim test keeps your magazine full
-          if (this.mode === 'spray') this.clearDecals();
           p.weapon.startReload(this.now);
           break;
         case 'Digit1': this.switchWeapon(p.primary); break;

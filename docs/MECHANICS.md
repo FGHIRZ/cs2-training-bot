@@ -49,8 +49,8 @@ CS2's 19 capsules (head, neck, chest, stomach, arms, legs), posed by CS2's rifle
   - **Corridor duel:** section 8.
   - **Site rounds:** 1v1 to 5v5 bomb plant on Basin or Quarry, section 9.
   - **Aim calibration:** one still bot shooting 10 targets.
-- **Aim test:** measures your own aim and fits a bot to it ("You" level).
-- **Spray lab, counter-strafe, online:** practice and multiplayer; no bot logic beyond dummies.
+- **Full drill, Sensitivity finder:** aim training (`src/fulldrill.js`, `src/senscal.js`); their bots move by their own rules (`drillMove`).
+- **Online:** multiplayer, no bots.
 
 ---
 
@@ -179,7 +179,7 @@ These habits are drawn once per bot, so it keeps its "personality".
 - **peek:** walk a path from a hidden spot to a peek spot, slowing over the last 40 u (unless it's a wide peek). It pauses 1.5 s after losing an enemy.
 - **jiggle:** go back and forth between the last two path points.
 - **clear:** walk a path whose stops wait a set time.
-- **strafe:** practice dummies.
+- **strafe:** the moving targets of Aim calibration.
 
 ### 8.2 Never hold in the open (`cornerSpot`)
 - **The check:** about to hold, a bot checks for cover a step away (a spot within 64 u its angle can't see).

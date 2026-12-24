@@ -56,33 +56,7 @@ const yard = {
 // stairs up to the platform (x 1000..1200, rising toward +z)
 for (let i = 0; i < 7; i++) yard.boxes.push([1000, 0, 632 + 24 * i, 1200, 16 * (i + 1), 800, P]);
 
-const range = {
-  id: 'range',
-  name: 'Range',
-  sun: [600, 1400, -300],
-  boxes: [
-    [-632, -64, -232, 632, 0, 1432, F],
-    [-664, 0, -232, -600, 320, 1432, W],
-    [600, 0, -232, 664, 320, 1432, W],
-    [-664, 0, -264, 664, 320, -200, W],
-    [-664, 0, 1400, 664, 320, 1464, W],
-    [-500, 0, 1000, 500, 450, 1040, 'spray'],
-    // distance markers (5 / 10 / 15 / 20 m from the spray wall)
-    [-500, 0, 1000 - 197 - 2, 500, 0.6, 1000 - 197 + 2, 'mark'],
-    [-500, 0, 1000 - 394 - 2, 500, 0.6, 1000 - 394 + 2, 'mark'],
-    [-500, 0, 1000 - 591 - 2, 500, 0.6, 1000 - 591 + 2, 'mark'],
-    [-500, 0, 1000 - 787 - 2, 500, 0.6, 1000 - 787 + 2, 'mark'],
-    // low cover for the strafe lane
-    [-560, 0, 200, -440, 48, 260, C],
-    [440, 0, 200, 560, 48, 260, C],
-  ],
-  setups: [],
-};
-
-// Drill arena (Exercises, drills.js): an open square. You start at the south end (0, -1000) facing north. The peek
-// wall ('peekWall', 600 x 48, 224 high) is moved in front of you for the jiggle / shoulder-peek drill and parked
-// against the north wall for the others. Yellow lines: the counter-strafe lane (x -220 / +220), shown and closed by invisible
-// player clips ('laneW', 'laneE', 'laneS', 'laneN') during that drill only (parked in the far corner otherwise).
+// Drill arena (Full drill, Sensitivity finder): an open square. You start at the south end (0, -1000) facing north.
 const drills = {
   id: 'drills',
   name: 'Drill arena',
@@ -93,9 +67,6 @@ const drills = {
     [1268, 0, -1300, 1332, 160, 1300, W],
     [-1332, 0, -1332, 1332, 160, -1268, W],
     [-1332, 0, 1268, 1332, 160, 1332, W],
-    [-1250, 0, 1226, -650, 224, 1274, W, 'peekWall'],
-    [-222, 0, -1120, -218, 0.6, -880, 'mark', 'laneMarkW'],
-    [218, 0, -1120, 222, 0.6, -880, 'mark', 'laneMarkE'],
     // Peek duel: two big walls 300 u in front of your start with an 8 m gap between them (x -160 / +160); the bot
     // spawns behind one and peeks you through the gap. Built parked outside the arena; moved in by the drill.
     [-1268, 0, -4016, -160, 224, -3984, W, 'gapWallL'],
@@ -105,11 +76,6 @@ const drills = {
     [-36, 0, -4324, 36, 110, -4276, W, 'duelBoxR'],
     // Burst control (sprayladder.js): the wall behind its target, parked; moved to 400 u in front of your start
     [-400, 0, -4516, 400, 300, -4484, W, 'sprayWall'],
-    // the lane's invisible walls (Counter-strafe drill), parked; inner faces at x ±220, z -1120 / -880
-    [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneW'],
-    [1100, 0, 1100, 1108, 200, 1340, 'clip', 'laneE'],
-    [1000, 0, 1100, 1456, 200, 1108, 'clip', 'laneS'],
-    [1000, 0, 1100, 1456, 200, 1108, 'clip', 'laneN'],
   ],
   setups: [],
 };
@@ -184,7 +150,7 @@ const lane = {
   setups: [],
 };
 
-export const MAPS = { yard, quarry, basin, mirage, pillars, depot, range, aimrange, lane, drills };
+export const MAPS = { yard, quarry, basin, mirage, pillars, depot, aimrange, lane, drills };
 export const DUEL_MAPS = ['yard', 'quarry', 'basin', 'mirage', 'pillars', 'depot'];
 
 const COLORS = {

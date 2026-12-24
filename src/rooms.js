@@ -29,8 +29,8 @@ export const ROOMS = {
     hemi: ['#ffffff', '#cdbf97', 1.9], sun: ['#fff3d6', 1.6],
     floor: ['plank', '#e7d3a9', '#dcc596'], wall: ['plaster', '#f4f1e6', '#e6e2d2'], cover: ['plank', '#3d8f97', '#347d85'], plat: ['tile', '#e9dfc4', '#d8ccab'], block: ['plaster', '#d3ecea', '#c0dfdd'], trim: '#2fa9b8', scenery: 'lagoon' },
 };
-const MODE_ROOM = { 'd-strafe': 'lagoon', 'd-peek': 'snow', 'd-transfer': 'neon', 'd-dodge': 'garden', 'd-duel': 'snow', 'd-evade': 'canyon', 'd-ladder': 'lagoon', 'd-check': 'garden', 'd-sens': 'garden', 'd-full': 'orbit' };
-const MAP_ROOM = { yard: 'garden', quarry: 'canyon', basin: 'lagoon', mirage: 'canyon', pillars: 'garden', depot: 'snow', range: 'lagoon', aimrange: 'garden', lane: 'snow', drills: 'orbit' };
+const MODE_ROOM = { 'd-sens': 'garden', 'd-full': 'orbit' };
+const MAP_ROOM = { yard: 'garden', quarry: 'canyon', basin: 'lagoon', mirage: 'canyon', pillars: 'garden', depot: 'snow', aimrange: 'garden', lane: 'snow', drills: 'orbit' };
 export const roomFor = (mode, mapId) => MODE_ROOM[mode] || MAP_ROOM[mapId] || 'lagoon';
 export const roomGradient = (id) => `linear-gradient(180deg, ${ROOMS[id].sky.join(', ')})`;
 
@@ -213,7 +213,6 @@ export function dressMap(game, id) {
   for (const m of map.children) {
     const { kind, tag } = m.userData;
     if (kind === 'floor') { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; low = Math.min(low, b.min.y + m.position.y); ext = Math.max(ext, b.max.x + Math.abs(m.position.x), b.max.z + Math.abs(m.position.z)); }
-    if (drills && tag?.startsWith('laneMark')) m.visible = false; // setWalls shows them for the strafe lane
     const look = kind === 'wall' && tag ? R.block : R[kind];
     if (look) m.material = material(look);
   }
